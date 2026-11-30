@@ -21,7 +21,10 @@
     <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white">
   </a>
   <a href="https://lobehub.com/mcp/mushan-bit-freesound-mcp">
-    <img alt="MCP Badge" src="https://lobehub.com/badge/mcp/mushan-bit-freesound-mcp">
+    <img alt="LobeHub MCP version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmarket.lobehub.com%2Fapi%2Fv1%2Fplugins%2Fmushan-bit-freesound-mcp&query=%24.version&label=LobeHub%20MCP&prefix=v&color=blue&style=flat-square">
+  </a>
+  <a href="https://lobehub.com/mcp/mushan-bit-freesound-mcp?activeTab=score">
+    <img alt="LobeHub MCP score" src="https://img.shields.io/badge/MCP%20Score-88%2F100%20%C2%B7%20A-brightgreen?style=flat-square">
   </a>
 </p>
 
