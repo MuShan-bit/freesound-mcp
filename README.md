@@ -46,6 +46,7 @@ other MCP-compatible host.
 - [Prompts](#prompts)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Directory listings](#directory-listings)
 - [Configuration](#configuration)
 - [Usage](#usage)
 - [Security and licensing](#security-and-licensing)
@@ -222,6 +223,12 @@ npm ci
 npm run build
 ```
 
+## Directory listings
+
+- [npm](https://www.npmjs.com/package/@mushan_bit/freesound-mcp)
+- [LobeHub MCP](https://lobehub.com/mcp/mushan-bit-freesound-mcp)
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.mushan-bit%2Ffreesound-mcp)
+
 ## Configuration
 
 ### Environment variables
@@ -366,6 +373,7 @@ Project layout:
 - `src/freesound/errors.ts` — structured error types
 - `src/resources.ts` — MCP resources and the sound metadata template
 - `src/prompts.ts` — MCP prompt templates
+- `server.json` — official MCP Registry metadata
 - `test/` — unit tests, in-memory MCP tests, and a real stdio end-to-end test
 
 ## Contributing

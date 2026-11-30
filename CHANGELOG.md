@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-11-30
+
+### Added
+
+- `mcpName` in `package.json` and `server.json` for ownership verification and
+  metadata on the official MCP Registry.
+- Official MCP Registry listing: `io.github.mushan-bit/freesound-mcp`.
+
+### Changed
+
+- Included `server.json` in the published npm package.
+- Bumped version to 1.2.1.
+
 ## [1.2.0] - 2026-11-30
 
 ### Added
@@ -77,6 +90,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Initial published version with `freesound_search` and `freesound_download`.
 
+[1.2.1]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/MuShan-bit/freesound-mcp/releases/tag/v1.0.2
