@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FreesoundClient } from "../build/freesound/client.js";
+import { FreesoundClient, parseRetryAfter } from "../build/freesound/client.js";
 import { FreesoundError } from "../build/freesound/errors.js";
 import { jsonResponse, setEnv } from "./support/helpers.js";
 
@@ -116,6 +116,7 @@ test("maps 429 responses to retryable RATE_LIMITED errors", async () => {
   const client = new FreesoundClient({
     apiKey: "key",
     baseUrl: "https://example.test/apiv2",
+    maxRetries: 0,
     fetchImpl: async () => jsonResponse({ detail: "Slow down" }, { status: 429 }),
   });
 
@@ -132,6 +133,7 @@ test("turns timeouts into TIMEOUT errors", async () => {
     apiKey: "key",
     baseUrl: "https://example.test/apiv2",
     timeoutMs: 10,
+    maxRetries: 0,
     fetchImpl: (_url, init) =>
       new Promise((_resolve, reject) => {
         init.signal.addEventListener("abort", () => {
@@ -152,3 +154,168 @@ test("rejects responses that are not valid JSON", async () => {
 
   await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("INVALID_RESPONSE"));
 });
+
+test("parseRetryAfter accepts seconds and HTTP dates", () => {
+  assert.equal(parseRetryAfter("3"), 3);
+  assert.equal(parseRetryAfter("0"), 0);
+  assert.equal(parseRetryAfter(null), undefined);
+  assert.equal(parseRetryAfter("not-a-date"), undefined);
+
+  const future = new Date(Date.now() + 10_000).toUTCString();
+  const parsed = parseRetryAfter(future);
+  assert.ok(parsed >= 8 && parsed <= 10, `unexpected delay: ${parsed}`);
+});
+
+test("retries transient server errors with exponential backoff", async () => {
+  let calls = 0;
+  const sleeps = [];
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 2,
+    random: () => 0,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      return calls === 1
+        ? jsonResponse({ detail: "boom" }, { status: 500 })
+        : jsonResponse({ ok: true });
+    },
+  });
+
+  const data = await client.getJson("/sounds/1/");
+  assert.deepEqual(data, { ok: true });
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [500]);
+});
+
+test("honours Retry-After on 429 responses", async () => {
+  let calls = 0;
+  const sleeps = [];
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 2,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ detail: "slow down" }), {
+          status: 429,
+          headers: { "retry-after": "2" },
+        });
+      }
+      return jsonResponse({ ok: true });
+    },
+  });
+
+  await client.getJson("/sounds/1/");
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [2000]);
+});
+
+test("gives up after the configured number of retries", async () => {
+  let calls = 0;
+  const sleeps = [];
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 2,
+    random: () => 0,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({ detail: "still broken" }, { status: 503 });
+    },
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("SERVER_ERROR"));
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [500, 1000]);
+});
+
+test("does not retry client errors such as 404", async () => {
+  let calls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 3,
+    fetchImpl: async () => {
+      calls += 1;
+      return new Response("", { status: 404 });
+    },
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("NOT_FOUND"));
+  assert.equal(calls, 1);
+});
+
+test("retries network errors", async () => {
+  let calls = 0;
+  const sleeps = [];
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 1,
+    random: () => 0,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new TypeError("fetch failed");
+      }
+      return jsonResponse({ ok: true });
+    },
+  });
+
+  const data = await client.getJson("/sounds/1/");
+  assert.deepEqual(data, { ok: true });
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [500]);
+});
+
+test("maxRetries 0 disables retries", async () => {
+  let calls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 0,
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({ detail: "nope" }, { status: 500 });
+    },
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("SERVER_ERROR"));
+  assert.equal(calls, 1);
+});
+
+test("reads the retry budget from the environment", async () => {
+  const restore = setEnv("FREESOUND_MAX_RETRIES", "1");
+  try {
+    let calls = 0;
+    const client = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      sleep: async () => undefined,
+      fetchImpl: async () => {
+        calls += 1;
+        return jsonResponse({ detail: "nope" }, { status: 500 });
+      },
+    });
+
+    await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("SERVER_ERROR"));
+    assert.equal(calls, 2);
+  } finally {
+    restore();
+  }
+});
+

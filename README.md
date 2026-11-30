@@ -18,6 +18,7 @@ Freesound-MCP is designed to simplify the integration of copyright-free sound re
 - Lightweight MCP server built with Node.js
 - Standard input/output communication mechanism compliant with MCP protocol
 - Secure API key management through environment variables
+- Automatic retries with exponential backoff for rate limits, 5xx responses, timeouts, and network errors
 - No database required - simple, stateless design
 
 ## Prerequisites
@@ -58,6 +59,22 @@ export FREESOUND_OAUTH_TOKEN=your_freesound_oauth2_access_token
 # Optional: default download directory
 export FREESOUND_DOWNLOAD_DIR=~/freesound-downloads
 ```
+
+### Environment variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `FREESOUND_API_KEY` | Yes | — | Freesound API token used for search and metadata requests |
+| `FREESOUND_OAUTH_TOKEN` | No | — | OAuth2 access token required for `quality: "original"` downloads |
+| `FREESOUND_DOWNLOAD_DIR` | No | `~/.freesound-mcp/downloads` | Default download directory |
+| `FREESOUND_TIMEOUT_MS` | No | `20000` | Per-request timeout in milliseconds |
+| `FREESOUND_MAX_RETRIES` | No | `2` | Retries for 429/5xx, timeouts, and network errors (0-5) |
+| `FREESOUND_RETRY_BASE_MS` | No | `500` | Base delay for exponential backoff |
+| `FREESOUND_API_BASE_URL` | No | `https://freesound.org/apiv2` | API base URL override (testing or proxy) |
+
+Requests that receive `429 Too Many Requests` honour the `Retry-After` header
+(up to 10 seconds) before retrying. Other retryable failures use exponential
+backoff with jitter.
 
 ## Configuration in Claude Desktop
 
