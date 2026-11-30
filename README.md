@@ -26,6 +26,9 @@
   <a href="https://lobehub.com/mcp/mushan-bit-freesound-mcp?activeTab=score">
     <img alt="LobeHub MCP score" src="https://img.shields.io/badge/MCP%20Score-88%2F100%20%C2%B7%20A-brightgreen?style=flat-square">
   </a>
+  <a href="https://glama.ai/mcp/servers/mushan-bit/freesound-mcp">
+    <img alt="Glama MCP rating" src="https://glama.ai/mcp/servers/mushan-bit/freesound-mcp/badges/score.svg">
+  </a>
 </p>
 
 ---
@@ -227,6 +230,7 @@ npm run build
 
 - [npm](https://www.npmjs.com/package/@mushan_bit/freesound-mcp)
 - [LobeHub MCP](https://lobehub.com/mcp/mushan-bit-freesound-mcp)
+- [Glama](https://glama.ai/mcp/servers/mushan-bit/freesound-mcp)
 - [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.MuShan-bit%2Ffreesound-mcp)
 
 ## Configuration
