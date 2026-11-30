@@ -18,6 +18,10 @@ export const SOUND_TYPES = ["wav", "aif", "aiff", "ogg", "mp3", "m4a", "flac"] a
 
 export type SoundType = (typeof SOUND_TYPES)[number];
 
+export const SIMILARITY_SPACES = ["laion_clap", "freesound_classic"] as const;
+
+export type SimilaritySpace = (typeof SIMILARITY_SPACES)[number];
+
 /** Compact representation returned by search results. */
 export interface Sound {
   id: number;
@@ -147,6 +151,13 @@ export interface SearchResult {
   pageSize: number;
   totalPages: number;
   results: Sound[];
+}
+
+export interface SimilarSoundsInput {
+  soundId: number;
+  page?: number;
+  pageSize?: number;
+  similaritySpace?: SimilaritySpace;
 }
 
 export interface DownloadSoundInput {

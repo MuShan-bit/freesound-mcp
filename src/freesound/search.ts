@@ -24,8 +24,25 @@ export interface NormalizedSearchInput extends SearchSoundsInput {
   groupByPack: boolean;
 }
 
+export interface Pagination {
+  page: number;
+  pageSize: number;
+}
+
 function invalidInput(message: string): FreesoundError {
   return new FreesoundError(message, { code: "INVALID_INPUT" });
+}
+
+export function normalizePagination(page = 1, pageSize = DEFAULT_PAGE_SIZE): Pagination {
+  if (!Number.isInteger(page) || page < 1) {
+    throw invalidInput("page must be an integer greater than or equal to 1.");
+  }
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    throw invalidInput(
+      `pageSize must be an integer between 1 and ${MAX_PAGE_SIZE}.`
+    );
+  }
+  return { page, pageSize };
 }
 
 /**
@@ -44,17 +61,7 @@ export function quoteFilterValue(value: string): string {
 }
 
 export function normalizeSearchInput(input: SearchSoundsInput): NormalizedSearchInput {
-  const page = input.page ?? 1;
-  if (!Number.isInteger(page) || page < 1) {
-    throw invalidInput("page must be an integer greater than or equal to 1.");
-  }
-
-  const pageSize = input.pageSize ?? DEFAULT_PAGE_SIZE;
-  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-    throw invalidInput(
-      `pageSize must be an integer between 1 and ${MAX_PAGE_SIZE}.`
-    );
-  }
+  const { page, pageSize } = normalizePagination(input.page, input.pageSize);
 
   const sort = input.sort ?? "score";
   if (!(SORT_OPTIONS as readonly string[]).includes(sort)) {
@@ -228,6 +235,27 @@ export function toSound(item: RawSound): Sound {
   return sound;
 }
 
+export function toSearchResult(
+  data: SearchData,
+  page: number,
+  pageSize: number
+): SearchResult {
+  if (!Array.isArray(data.results)) {
+    throw new FreesoundError("Freesound returned an unexpected sound list response.", {
+      code: "INVALID_RESPONSE",
+    });
+  }
+
+  const count = numberOrUndefined(data.count) ?? data.results.length;
+  return {
+    count,
+    page,
+    pageSize,
+    totalPages: Math.ceil(count / pageSize),
+    results: data.results.map(toSound),
+  };
+}
+
 export async function searchSounds(
   input: SearchSoundsInput,
   client: FreesoundClient = defaultClient
@@ -236,19 +264,5 @@ export async function searchSounds(
   const data = await client.getJson<SearchData>("/search/text/", {
     params: buildSearchParams(normalized),
   });
-
-  if (!Array.isArray(data.results)) {
-    throw new FreesoundError("Freesound returned an unexpected search response.", {
-      code: "INVALID_RESPONSE",
-    });
-  }
-
-  const count = numberOrUndefined(data.count) ?? data.results.length;
-  return {
-    count,
-    page: normalized.page,
-    pageSize: normalized.pageSize,
-    totalPages: Math.ceil(count / normalized.pageSize),
-    results: data.results.map(toSound),
-  };
+  return toSearchResult(data, normalized.page, normalized.pageSize);
 }

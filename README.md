@@ -9,6 +9,7 @@ A Model Context Protocol (MCP) server that enables AI applications to search and
 Freesound-MCP is designed to simplify the integration of copyright-free sound resources into AI tools. It follows the Model Context Protocol standard and communicates with host applications via stdin/stdout. The server provides two main capabilities:
 
 - 🔍 **Search Sounds**: Search by keywords with pagination, sorting, and filters for duration, license, tags, file type, category, and uploader
+- 🔗 **Similar Sounds**: Discover acoustically and semantically related sounds with relevance scores
 - ⬇️ **Download Sounds**: Download preview MP3s by sound ID and save them locally
 - 🎵 **Metadata Support**: Inspect full sound details (author, license, tags, sample rate, preview links, waveform images) with `freesound_get_sound`
 
@@ -75,6 +76,7 @@ Once configured in Claude, you can use natural language commands such as:
 - "Find me a rainforest ambient sound under 30 seconds"
 - "Search for CC0 piano samples, newest first, 5 per page"
 - "Show me the details for sound #123456"
+- "Find sounds similar to #123456"
 - "Download sound #123456 as high quality"
 
 ### Available Tools
@@ -120,7 +122,22 @@ Returns:
 - `downloads`, `rating`, `numRatings`, `numComments`
 - `category`, `subcategory`, `pack`, `genAiPreference`
 
-#### 3. Freesound Download (`freesound_download`)
+#### 3. Freesound Similar Sounds (`freesound_similar`)
+
+Find sounds that are acoustically or semantically similar to a reference sound.
+This is useful for building variations of a sound effect or discovering
+complementary ambiences.
+
+Parameters:
+- `soundId` (required): Reference Freesound sound ID
+- `page` (optional): Page number, starting at 1 (default `1`)
+- `pageSize` (optional): Results per page, 1-150 (default `15`)
+- `similaritySpace` (optional): `laion_clap` (semantic + acoustic) or `freesound_classic` (low-level acoustic features); uses the API default when omitted
+
+Returns: the same paginated structure as `freesound_search`, including a
+relevance `score` for every result.
+
+#### 4. Freesound Download (`freesound_download`)
 
 Download a sound from Freesound by sound ID.
 

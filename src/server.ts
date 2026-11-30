@@ -2,8 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { searchSounds } from "./freesound/search.js";
+import { getSimilarSounds } from "./freesound/similar.js";
 import { downloadSound, getSound } from "./freesound/sounds.js";
-import { SORT_OPTIONS, SOUND_TYPES } from "./freesound/types.js";
+import {
+  SIMILARITY_SPACES,
+  SORT_OPTIONS,
+  SOUND_TYPES,
+} from "./freesound/types.js";
 import { VERSION } from "./version.js";
 
 const SERVER_NAME = "freesound-mcp";
@@ -28,6 +33,14 @@ const SOUND_SUMMARY_SCHEMA = z.object({
   rating: z.number().optional().describe("Average rating (0-5)"),
   score: z.number().optional().describe("Search relevance score"),
 });
+
+const SEARCH_RESULT_SHAPE = {
+  count: z.number().describe("Total number of matching sounds"),
+  page: z.number().describe("Current page number"),
+  pageSize: z.number().describe("Results per page"),
+  totalPages: z.number().describe("Total number of pages"),
+  results: z.array(SOUND_SUMMARY_SCHEMA),
+};
 
 const SOUND_DETAILS_SHAPE = {
   id: z.number().describe("Sound ID"),
@@ -159,18 +172,56 @@ export function createServer(): McpServer {
           .optional()
           .describe("Return at most one sound per pack (default false)"),
       },
-      outputSchema: {
-        count: z.number().describe("Total number of matching sounds"),
-        page: z.number().describe("Current page number"),
-        pageSize: z.number().describe("Results per page"),
-        totalPages: z.number().describe("Total number of pages"),
-        results: z.array(SOUND_SUMMARY_SCHEMA),
-      },
+      outputSchema: SEARCH_RESULT_SHAPE,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (args): Promise<CallToolResult> => {
       try {
         const result = await searchSounds(args);
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_similar",
+    {
+      title: "Freesound Similar Sounds",
+      description:
+        "Find sounds that are acoustically or semantically similar to a reference " +
+        "Freesound sound. Results include relevance scores and support pagination.",
+      inputSchema: {
+        soundId: z
+          .number()
+          .int()
+          .positive()
+          .describe("Reference Freesound sound ID"),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Page number, starting at 1 (default 1)"),
+        pageSize: z
+          .number()
+          .int()
+          .min(1)
+          .max(150)
+          .optional()
+          .describe("Results per page, 1-150 (default 15)"),
+        similaritySpace: z
+          .enum(SIMILARITY_SPACES)
+          .optional()
+          .describe("Similarity embedding space (default: API default)"),
+      },
+      outputSchema: SEARCH_RESULT_SHAPE,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await getSimilarSounds(args);
         return jsonResult(result);
       } catch (error) {
         return errorResult(error);

@@ -30,7 +30,7 @@ test("exposes both tools and reports the package version", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["freesound_download", "freesound_get_sound", "freesound_search"]
+      ["freesound_download", "freesound_get_sound", "freesound_search", "freesound_similar"]
     );
 
     const search = tools.find((tool) => tool.name === "freesound_search");
@@ -129,6 +129,60 @@ test("freesound_search forwards pagination and filters", async () => {
           pageSize: 5,
           totalPages: 0,
           results: [],
+        });
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_similar returns related sounds with scores", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        assert.equal(parsed.pathname, "/apiv2/sounds/5/similar/");
+        return jsonResponse({
+          count: 1,
+          results: [
+            {
+              id: 9,
+              name: "Rain on leaves",
+              duration: 4.2,
+              license: "Creative Commons 0",
+              score: 0.91,
+              previews: { "preview-hq-mp3": "https://cdn.example/9.mp3" },
+            },
+          ],
+        });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_similar",
+          arguments: { soundId: 5 },
+        });
+
+        assert.notEqual(result.isError, true);
+        assert.deepEqual(result.structuredContent, {
+          count: 1,
+          page: 1,
+          pageSize: 15,
+          totalPages: 1,
+          results: [
+            {
+              id: 9,
+              name: "Rain on leaves",
+              duration: 4.2,
+              license: "Creative Commons 0",
+              preview: "https://cdn.example/9.mp3",
+              score: 0.91,
+            },
+          ],
         });
       }
     );
