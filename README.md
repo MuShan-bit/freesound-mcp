@@ -84,7 +84,7 @@ Search for sounds on Freesound by providing keywords and optional filters.
 Parameters:
 - `query` (required): Search keywords
 - `maxDuration` (optional): Maximum duration of sounds in seconds
-- `license` (optional): License type of sounds to search for
+- `license` (optional): License name, for example `Creative Commons 0`, `Attribution`, or `Attribution NonCommercial`. Values containing spaces are quoted automatically
 
 Returns:
 - Array of sound objects containing:

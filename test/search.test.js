@@ -1,19 +1,56 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FreesoundClient } from "../build/freesound/client.js";
-import { buildSearchParams, searchSounds } from "../build/freesound/search.js";
+import {
+  buildFilter,
+  buildSearchParams,
+  quoteFilterValue,
+  searchSounds,
+} from "../build/freesound/search.js";
 import { jsonResponse } from "./support/helpers.js";
 
 test("buildSearchParams sends the query and requested fields", () => {
   const params = buildSearchParams({ query: "rain forest" });
   assert.equal(params.get("query"), "rain forest");
   assert.equal(params.get("fields"), "id,name,duration,previews,license");
-  assert.equal(params.getAll("filter").length, 0);
+  assert.equal(params.get("filter"), null);
 });
 
-test("buildSearchParams adds a duration filter", () => {
-  const params = buildSearchParams({ query: "rain", maxDuration: 30 });
-  assert.deepEqual(params.getAll("filter"), ["duration:[0 TO 30]"]);
+test("combines duration and license into one filter parameter", () => {
+  const params = buildSearchParams({
+    query: "rain",
+    maxDuration: 30,
+    license: "Creative Commons 0",
+  });
+
+  assert.deepEqual(params.getAll("filter"), [
+    'duration:[0 TO 30] license:"Creative Commons 0"',
+  ]);
+});
+
+test("quotes only filter values that need it", () => {
+  assert.equal(quoteFilterValue("Attribution"), "Attribution");
+  assert.equal(quoteFilterValue("rain_forest-01"), "rain_forest-01");
+  assert.equal(quoteFilterValue("Attribution NonCommercial"), '"Attribution NonCommercial"');
+  assert.equal(quoteFilterValue('say "hi"'), '"say \\"hi\\""');
+  assert.throws(() => quoteFilterValue("   "), (error) => {
+    assert.equal(error.code, "INVALID_INPUT");
+    return true;
+  });
+});
+
+test("buildFilter returns undefined when nothing is filtered", () => {
+  assert.equal(buildFilter({ query: "rain" }), undefined);
+  assert.equal(buildFilter({ query: "rain", license: "   " }), undefined);
+});
+
+test("buildFilter rejects invalid durations", () => {
+  for (const maxDuration of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => buildFilter({ query: "rain", maxDuration }), (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      return true;
+    });
+  }
 });
 
 test("searchSounds maps Freesound results into compact sounds", async () => {
@@ -21,7 +58,12 @@ test("searchSounds maps Freesound results into compact sounds", async () => {
     apiKey: "key",
     baseUrl: "https://example.test/apiv2",
     fetchImpl: async (url) => {
-      assert.match(url, /\/search\/text\//);
+      const parsed = new URL(url);
+      assert.match(parsed.pathname, /\/search\/text\/$/);
+      assert.equal(
+        parsed.searchParams.get("filter"),
+        'duration:[0 TO 30] license:"Creative Commons 0"'
+      );
       return jsonResponse({
         count: 1,
         results: [
@@ -40,7 +82,10 @@ test("searchSounds maps Freesound results into compact sounds", async () => {
     },
   });
 
-  const sounds = await searchSounds({ query: "rain" }, client);
+  const sounds = await searchSounds(
+    { query: "rain", maxDuration: 30, license: "Creative Commons 0" },
+    client
+  );
   assert.deepEqual(sounds, [
     {
       id: 1,

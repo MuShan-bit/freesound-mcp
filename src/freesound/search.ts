@@ -3,23 +3,63 @@ import { FreesoundError } from "./errors.js";
 import type { RawSound, SearchData, SearchSoundsInput, Sound } from "./types.js";
 
 const SEARCH_FIELDS = "id,name,duration,previews,license";
+const SAFE_FILTER_VALUE = /^[A-Za-z0-9_.+-]+$/;
 
 /**
- * Build the query string for /search/text/.
- *
- * The public surface mirrors the original tool parameters for now; richer
- * filtering is layered on in a follow-up change.
+ * Freesound uses Solr filter syntax. Multi-word values must be wrapped in
+ * double quotes, otherwise only the first word is matched.
  */
+export function quoteFilterValue(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new FreesoundError("Filter values must not be empty.", {
+      code: "INVALID_INPUT",
+    });
+  }
+  if (SAFE_FILTER_VALUE.test(trimmed)) {
+    return trimmed;
+  }
+  return `"${trimmed.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+function assertDuration(value: number, name: string): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new FreesoundError(`${name} must be a positive number of seconds.`, {
+      code: "INVALID_INPUT",
+    });
+  }
+}
+
+/**
+ * Combine every requested condition into a single `filter` parameter.
+ * Sending multiple `filter` parameters is not supported by the API: the
+ * last one wins, which previously made license filters silently drop the
+ * duration constraint (and vice versa).
+ */
+export function buildFilter(input: SearchSoundsInput): string | undefined {
+  const filters: string[] = [];
+
+  if (input.maxDuration !== undefined) {
+    assertDuration(input.maxDuration, "maxDuration");
+    filters.push(`duration:[0 TO ${input.maxDuration}]`);
+  }
+
+  const license = input.license?.trim();
+  if (license) {
+    filters.push(`license:${quoteFilterValue(license)}`);
+  }
+
+  return filters.length > 0 ? filters.join(" ") : undefined;
+}
+
 export function buildSearchParams(input: SearchSoundsInput): URLSearchParams {
   const params = new URLSearchParams();
   params.set("query", input.query);
   params.set("fields", SEARCH_FIELDS);
 
-  if (input.maxDuration !== undefined) {
-    params.append("filter", `duration:[0 TO ${input.maxDuration}]`);
-  }
-  if (input.license) {
-    params.append("filter", `license:${input.license}`);
+  const filter = buildFilter(input);
+  if (filter) {
+    params.set("filter", filter);
   }
 
   return params;

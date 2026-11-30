@@ -50,7 +50,12 @@ export function createServer(): McpServer {
           .number()
           .describe("Maximum duration of sounds in seconds")
           .optional(),
-        license: z.string().describe("License of sounds to search for").optional(),
+        license: z
+          .string()
+          .describe(
+            "License name, for example 'Creative Commons 0', 'Attribution', or 'Attribution NonCommercial'"
+          )
+          .optional(),
       },
       outputSchema: {
         results: z.array(
