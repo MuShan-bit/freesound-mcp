@@ -8,9 +8,9 @@ A Model Context Protocol (MCP) server that enables AI applications to search and
 
 Freesound-MCP is designed to simplify the integration of copyright-free sound resources into AI tools. It follows the Model Context Protocol standard and communicates with host applications via stdin/stdout. The server provides two main capabilities:
 
-- 🔍 **Search Sounds**: Search for sounds by keywords with optional filters for maximum duration and license type
-- ⬇️ **Download Sounds**: Download audio files by sound ID from Freesound
-- 🎵 **Metadata Support**: Retrieve detailed information about sounds, including duration, license, and preview links
+- 🔍 **Search Sounds**: Search by keywords with pagination, sorting, and filters for duration, license, tags, file type, category, and uploader
+- ⬇️ **Download Sounds**: Download preview MP3s by sound ID and save them locally
+- 🎵 **Metadata Support**: Inspect duration, license, author, tags, sample rate, downloads, and preview links
 
 ## Features
 
@@ -73,6 +73,7 @@ After restarting Claude, you'll be able to use the Freesound tools in your conve
 Once configured in Claude, you can use natural language commands such as:
 
 - "Find me a rainforest ambient sound under 30 seconds"
+- "Search for CC0 piano samples, newest first, 5 per page"
 - "Download sound #123456 as high quality"
 
 ### Available Tools
@@ -82,17 +83,24 @@ Once configured in Claude, you can use natural language commands such as:
 Search for sounds on Freesound by providing keywords and optional filters.
 
 Parameters:
-- `query` (required): Search keywords
-- `maxDuration` (optional): Maximum duration of sounds in seconds
+- `query` (required): Search keywords; pass an empty string to browse all sounds
+- `page` (optional): Page number, starting at 1 (default `1`)
+- `pageSize` (optional): Results per page, 1-150 (default `15`)
+- `sort` (optional): `score` (default), `duration_asc`, `duration_desc`, `created_asc`, `created_desc`, `downloads_asc`, `downloads_desc`, `rating_asc`, or `rating_desc`
+- `minDuration` / `maxDuration` (optional): Duration range in seconds
 - `license` (optional): License name, for example `Creative Commons 0`, `Attribution`, or `Attribution NonCommercial`. Values containing spaces are quoted automatically
+- `tags` (optional): Tags that every result must contain (AND)
+- `type` (optional): Original file type (`wav`, `aif`, `aiff`, `ogg`, `mp3`, `m4a`, or `flac`)
+- `category` (optional): Broad Sound Taxonomy category, for example `Instrument samples`
+- `username` (optional): Uploader username
+- `groupByPack` (optional): Return at most one sound per pack (default `false`)
 
 Returns:
-- Array of sound objects containing:
-  - `id`: Sound ID
-  - `name`: Sound name
-  - `duration`: Sound duration in seconds
-  - `license`: Sound license
-  - `preview`: Sound preview URL
+- `count`: Total number of matching sounds
+- `page`, `pageSize`, `totalPages`: Pagination metadata
+- `results`: Array of sound objects containing:
+  - `id`, `name`, `duration`, `license`, `preview`
+  - `username`, `tags`, `type`, `channels`, `samplerate`, `filesize`, `downloads`, `rating`, `score` (when provided by the API)
 
 #### 2. Freesound Download (`freesound_download`)
 

@@ -1,5 +1,23 @@
 export type AudioQuality = "hq" | "lq";
 
+export const SORT_OPTIONS = [
+  "score",
+  "duration_desc",
+  "duration_asc",
+  "created_desc",
+  "created_asc",
+  "downloads_desc",
+  "downloads_asc",
+  "rating_desc",
+  "rating_asc",
+] as const;
+
+export type SortOption = (typeof SORT_OPTIONS)[number];
+
+export const SOUND_TYPES = ["wav", "aif", "aiff", "ogg", "mp3", "m4a", "flac"] as const;
+
+export type SoundType = (typeof SOUND_TYPES)[number];
+
 /** Compact representation returned by search results. */
 export interface Sound {
   id: number;
@@ -7,6 +25,15 @@ export interface Sound {
   duration: number;
   license: string;
   preview: string;
+  username?: string;
+  tags?: string[];
+  type?: string;
+  channels?: number;
+  samplerate?: number;
+  filesize?: number;
+  downloads?: number;
+  rating?: number;
+  score?: number;
 }
 
 export interface RawPreviewMap {
@@ -27,6 +54,14 @@ export interface RawSound {
   license?: string;
   previews?: RawPreviewMap;
   type?: string;
+  username?: string;
+  tags?: string[];
+  channels?: number;
+  samplerate?: number;
+  filesize?: number;
+  num_downloads?: number;
+  avg_rating?: number;
+  score?: number;
   [key: string]: unknown;
 }
 
@@ -39,8 +74,25 @@ export interface SearchData {
 
 export interface SearchSoundsInput {
   query: string;
+  page?: number;
+  pageSize?: number;
+  sort?: SortOption;
+  minDuration?: number;
   maxDuration?: number;
   license?: string;
+  tags?: string[];
+  type?: SoundType;
+  category?: string;
+  username?: string;
+  groupByPack?: boolean;
+}
+
+export interface SearchResult {
+  count: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  results: Sound[];
 }
 
 export interface DownloadSoundInput {

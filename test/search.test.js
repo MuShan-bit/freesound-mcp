@@ -9,23 +9,55 @@ import {
 } from "../build/freesound/search.js";
 import { jsonResponse } from "./support/helpers.js";
 
-test("buildSearchParams sends the query and requested fields", () => {
+test("buildSearchParams sends pagination defaults", () => {
   const params = buildSearchParams({ query: "rain forest" });
   assert.equal(params.get("query"), "rain forest");
-  assert.equal(params.get("fields"), "id,name,duration,previews,license");
+  assert.equal(
+    params.get("fields"),
+    "id,name,duration,license,previews,username,tags,type,channels,samplerate,filesize,num_downloads,avg_rating,score"
+  );
+  assert.equal(params.get("page"), "1");
+  assert.equal(params.get("page_size"), "15");
+  assert.equal(params.get("sort"), "score");
   assert.equal(params.get("filter"), null);
+  assert.equal(params.get("group_by_pack"), null);
 });
 
-test("combines duration and license into one filter parameter", () => {
+test("buildSearchParams forwards pagination, sorting, and pack grouping", () => {
   const params = buildSearchParams({
     query: "rain",
+    page: 2,
+    pageSize: 50,
+    sort: "duration_desc",
+    groupByPack: true,
+  });
+
+  assert.equal(params.get("page"), "2");
+  assert.equal(params.get("page_size"), "50");
+  assert.equal(params.get("sort"), "duration_desc");
+  assert.equal(params.get("group_by_pack"), "1");
+});
+
+test("combines every condition into one filter parameter", () => {
+  const params = buildSearchParams({
+    query: "rain",
+    minDuration: 1.5,
     maxDuration: 30,
     license: "Creative Commons 0",
+    tags: ["nature", "rain forest"],
+    type: "wav",
+    category: "Nature sounds",
+    username: "alice",
   });
 
   assert.deepEqual(params.getAll("filter"), [
-    'duration:[0 TO 30] license:"Creative Commons 0"',
+    'duration:[1.5 TO 30] license:"Creative Commons 0" tag:nature tag:"rain forest" type:wav category:"Nature sounds" username:alice',
   ]);
+});
+
+test("buildFilter supports open-ended duration ranges", () => {
+  assert.equal(buildFilter({ query: "rain", minDuration: 5 }), "duration:[5 TO *]");
+  assert.equal(buildFilter({ query: "rain", maxDuration: 30 }), "duration:[* TO 30]");
 });
 
 test("quotes only filter values that need it", () => {
@@ -42,18 +74,30 @@ test("quotes only filter values that need it", () => {
 test("buildFilter returns undefined when nothing is filtered", () => {
   assert.equal(buildFilter({ query: "rain" }), undefined);
   assert.equal(buildFilter({ query: "rain", license: "   " }), undefined);
+  assert.equal(buildFilter({ query: "rain", tags: ["  "] }), undefined);
 });
 
-test("buildFilter rejects invalid durations", () => {
-  for (const maxDuration of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => buildFilter({ query: "rain", maxDuration }), (error) => {
+test("rejects invalid pagination, sorting, and durations", () => {
+  const invalidInputs = [
+    { query: "rain", page: 0 },
+    { query: "rain", page: 1.5 },
+    { query: "rain", pageSize: 0 },
+    { query: "rain", pageSize: 151 },
+    { query: "rain", sort: "loudest" },
+    { query: "rain", minDuration: -1 },
+    { query: "rain", maxDuration: 0 },
+    { query: "rain", minDuration: 10, maxDuration: 5 },
+  ];
+
+  for (const input of invalidInputs) {
+    assert.throws(() => buildSearchParams(input), (error) => {
       assert.equal(error.code, "INVALID_INPUT");
       return true;
     });
   }
 });
 
-test("searchSounds maps Freesound results into compact sounds", async () => {
+test("searchSounds maps results and returns pagination metadata", async () => {
   const client = new FreesoundClient({
     apiKey: "key",
     baseUrl: "https://example.test/apiv2",
@@ -62,10 +106,10 @@ test("searchSounds maps Freesound results into compact sounds", async () => {
       assert.match(parsed.pathname, /\/search\/text\/$/);
       assert.equal(
         parsed.searchParams.get("filter"),
-        'duration:[0 TO 30] license:"Creative Commons 0"'
+        'duration:[1 TO 30] license:"Creative Commons 0" tag:nature'
       );
       return jsonResponse({
-        count: 1,
+        count: 42,
         results: [
           {
             id: 1,
@@ -76,25 +120,56 @@ test("searchSounds maps Freesound results into compact sounds", async () => {
               "preview-hq-mp3": "https://cdn.example/1-hq.mp3",
               "preview-lq-mp3": "https://cdn.example/1-lq.mp3",
             },
+            username: "alice",
+            tags: ["nature", "rain"],
+            type: "wav",
+            channels: 2,
+            samplerate: 44100,
+            filesize: 1234,
+            num_downloads: 99,
+            avg_rating: 4.5,
+            score: 0.87,
           },
         ],
       });
     },
   });
 
-  const sounds = await searchSounds(
-    { query: "rain", maxDuration: 30, license: "Creative Commons 0" },
+  const result = await searchSounds(
+    {
+      query: "rain",
+      minDuration: 1,
+      maxDuration: 30,
+      license: "Creative Commons 0",
+      tags: ["nature"],
+    },
     client
   );
-  assert.deepEqual(sounds, [
-    {
-      id: 1,
-      name: "Rain",
-      duration: 3.5,
-      license: "Creative Commons 0",
-      preview: "https://cdn.example/1-hq.mp3",
-    },
-  ]);
+
+  assert.deepEqual(result, {
+    count: 42,
+    page: 1,
+    pageSize: 15,
+    totalPages: 3,
+    results: [
+      {
+        id: 1,
+        name: "Rain",
+        duration: 3.5,
+        license: "Creative Commons 0",
+        preview: "https://cdn.example/1-hq.mp3",
+        username: "alice",
+        tags: ["nature", "rain"],
+        type: "wav",
+        channels: 2,
+        samplerate: 44100,
+        filesize: 1234,
+        downloads: 99,
+        rating: 4.5,
+        score: 0.87,
+      },
+    ],
+  });
 });
 
 test("searchSounds falls back to the LQ and OGG previews", async () => {
@@ -113,10 +188,14 @@ test("searchSounds falls back to the LQ and OGG previews", async () => {
       }),
   });
 
-  const sounds = await searchSounds({ query: "wind" }, client);
-  assert.equal(sounds[0].preview, "https://cdn.example/2.ogg");
-  assert.equal(sounds[0].duration, 0);
-  assert.equal(sounds[0].license, "");
+  const result = await searchSounds({ query: "wind" }, client);
+  assert.equal(result.count, 1);
+  assert.equal(result.totalPages, 1);
+  assert.equal(result.results[0].preview, "https://cdn.example/2.ogg");
+  assert.equal(result.results[0].duration, 0);
+  assert.equal(result.results[0].license, "");
+  assert.equal("username" in result.results[0], false);
+  assert.equal("tags" in result.results[0], false);
 });
 
 test("searchSounds rejects malformed payloads", async () => {

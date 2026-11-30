@@ -1,9 +1,32 @@
 import { defaultClient, type FreesoundClient } from "./client.js";
 import { FreesoundError } from "./errors.js";
-import type { RawSound, SearchData, SearchSoundsInput, Sound } from "./types.js";
+import {
+  SORT_OPTIONS,
+  type RawSound,
+  type SearchData,
+  type SearchResult,
+  type SearchSoundsInput,
+  type SortOption,
+  type Sound,
+} from "./types.js";
 
-const SEARCH_FIELDS = "id,name,duration,previews,license";
+export const SEARCH_FIELDS =
+  "id,name,duration,license,previews,username,tags,type,channels,samplerate,filesize,num_downloads,avg_rating,score";
+export const DEFAULT_PAGE_SIZE = 15;
+export const MAX_PAGE_SIZE = 150;
+
 const SAFE_FILTER_VALUE = /^[A-Za-z0-9_.+-]+$/;
+
+export interface NormalizedSearchInput extends SearchSoundsInput {
+  page: number;
+  pageSize: number;
+  sort: SortOption;
+  groupByPack: boolean;
+}
+
+function invalidInput(message: string): FreesoundError {
+  return new FreesoundError(message, { code: "INVALID_INPUT" });
+}
 
 /**
  * Freesound uses Solr filter syntax. Multi-word values must be wrapped in
@@ -12,9 +35,7 @@ const SAFE_FILTER_VALUE = /^[A-Za-z0-9_.+-]+$/;
 export function quoteFilterValue(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new FreesoundError("Filter values must not be empty.", {
-      code: "INVALID_INPUT",
-    });
+    throw invalidInput("Filter values must not be empty.");
   }
   if (SAFE_FILTER_VALUE.test(trimmed)) {
     return trimmed;
@@ -22,12 +43,92 @@ export function quoteFilterValue(value: string): string {
   return `"${trimmed.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-function assertDuration(value: number, name: string): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new FreesoundError(`${name} must be a positive number of seconds.`, {
-      code: "INVALID_INPUT",
-    });
+export function normalizeSearchInput(input: SearchSoundsInput): NormalizedSearchInput {
+  const page = input.page ?? 1;
+  if (!Number.isInteger(page) || page < 1) {
+    throw invalidInput("page must be an integer greater than or equal to 1.");
   }
+
+  const pageSize = input.pageSize ?? DEFAULT_PAGE_SIZE;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    throw invalidInput(
+      `pageSize must be an integer between 1 and ${MAX_PAGE_SIZE}.`
+    );
+  }
+
+  const sort = input.sort ?? "score";
+  if (!(SORT_OPTIONS as readonly string[]).includes(sort)) {
+    throw invalidInput(`sort must be one of: ${SORT_OPTIONS.join(", ")}.`);
+  }
+
+  if (
+    input.minDuration !== undefined &&
+    (!Number.isFinite(input.minDuration) || input.minDuration < 0)
+  ) {
+    throw invalidInput("minDuration must be a non-negative number of seconds.");
+  }
+  if (
+    input.maxDuration !== undefined &&
+    (!Number.isFinite(input.maxDuration) || input.maxDuration <= 0)
+  ) {
+    throw invalidInput("maxDuration must be a positive number of seconds.");
+  }
+  if (
+    input.minDuration !== undefined &&
+    input.maxDuration !== undefined &&
+    input.minDuration > input.maxDuration
+  ) {
+    throw invalidInput("minDuration must be less than or equal to maxDuration.");
+  }
+
+  const tags = input.tags
+    ?.map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+
+  return {
+    ...input,
+    query: input.query.trim(),
+    page,
+    pageSize,
+    sort,
+    groupByPack: input.groupByPack ?? false,
+    ...(tags ? { tags } : {}),
+  };
+}
+
+function buildFilterFromNormalized(input: NormalizedSearchInput): string | undefined {
+  const filters: string[] = [];
+
+  if (input.minDuration !== undefined || input.maxDuration !== undefined) {
+    const start = input.minDuration ?? "*";
+    const end = input.maxDuration ?? "*";
+    filters.push(`duration:[${start} TO ${end}]`);
+  }
+
+  const license = input.license?.trim();
+  if (license) {
+    filters.push(`license:${quoteFilterValue(license)}`);
+  }
+
+  for (const tag of input.tags ?? []) {
+    filters.push(`tag:${quoteFilterValue(tag)}`);
+  }
+
+  if (input.type) {
+    filters.push(`type:${quoteFilterValue(input.type)}`);
+  }
+
+  const category = input.category?.trim();
+  if (category) {
+    filters.push(`category:${quoteFilterValue(category)}`);
+  }
+
+  const username = input.username?.trim();
+  if (username) {
+    filters.push(`username:${quoteFilterValue(username)}`);
+  }
+
+  return filters.length > 0 ? filters.join(" ") : undefined;
 }
 
 /**
@@ -37,27 +138,22 @@ function assertDuration(value: number, name: string): void {
  * duration constraint (and vice versa).
  */
 export function buildFilter(input: SearchSoundsInput): string | undefined {
-  const filters: string[] = [];
-
-  if (input.maxDuration !== undefined) {
-    assertDuration(input.maxDuration, "maxDuration");
-    filters.push(`duration:[0 TO ${input.maxDuration}]`);
-  }
-
-  const license = input.license?.trim();
-  if (license) {
-    filters.push(`license:${quoteFilterValue(license)}`);
-  }
-
-  return filters.length > 0 ? filters.join(" ") : undefined;
+  return buildFilterFromNormalized(normalizeSearchInput(input));
 }
 
 export function buildSearchParams(input: SearchSoundsInput): URLSearchParams {
+  const normalized = normalizeSearchInput(input);
   const params = new URLSearchParams();
-  params.set("query", input.query);
+  params.set("query", normalized.query);
   params.set("fields", SEARCH_FIELDS);
+  params.set("page", String(normalized.page));
+  params.set("page_size", String(normalized.pageSize));
+  params.set("sort", normalized.sort);
+  if (normalized.groupByPack) {
+    params.set("group_by_pack", "1");
+  }
 
-  const filter = buildFilter(input);
+  const filter = buildFilterFromNormalized(normalized);
   if (filter) {
     params.set("filter", filter);
   }
@@ -65,8 +161,16 @@ export function buildSearchParams(input: SearchSoundsInput): URLSearchParams {
   return params;
 }
 
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function stringOrUndefined(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 export function toSound(item: RawSound): Sound {
-  return {
+  const sound: Sound = {
     id: item.id,
     name: item.name ?? "",
     duration: item.duration ?? 0,
@@ -78,14 +182,59 @@ export function toSound(item: RawSound): Sound {
       item.previews?.["preview-lq-ogg"] ??
       "",
   };
+
+  const username = stringOrUndefined(item.username);
+  if (username) {
+    sound.username = username;
+  }
+
+  if (Array.isArray(item.tags)) {
+    const tags = item.tags.filter((tag): tag is string => typeof tag === "string");
+    if (tags.length > 0) {
+      sound.tags = tags;
+    }
+  }
+
+  const type = stringOrUndefined(item.type);
+  if (type) {
+    sound.type = type;
+  }
+
+  const channels = numberOrUndefined(item.channels);
+  if (channels !== undefined) {
+    sound.channels = channels;
+  }
+  const samplerate = numberOrUndefined(item.samplerate);
+  if (samplerate !== undefined) {
+    sound.samplerate = samplerate;
+  }
+  const filesize = numberOrUndefined(item.filesize);
+  if (filesize !== undefined) {
+    sound.filesize = filesize;
+  }
+  const downloads = numberOrUndefined(item.num_downloads);
+  if (downloads !== undefined) {
+    sound.downloads = downloads;
+  }
+  const rating = numberOrUndefined(item.avg_rating);
+  if (rating !== undefined) {
+    sound.rating = rating;
+  }
+  const score = numberOrUndefined(item.score);
+  if (score !== undefined) {
+    sound.score = score;
+  }
+
+  return sound;
 }
 
 export async function searchSounds(
   input: SearchSoundsInput,
   client: FreesoundClient = defaultClient
-): Promise<Sound[]> {
+): Promise<SearchResult> {
+  const normalized = normalizeSearchInput(input);
   const data = await client.getJson<SearchData>("/search/text/", {
-    params: buildSearchParams(input),
+    params: buildSearchParams(normalized),
   });
 
   if (!Array.isArray(data.results)) {
@@ -94,5 +243,12 @@ export async function searchSounds(
     });
   }
 
-  return data.results.map(toSound);
+  const count = numberOrUndefined(data.count) ?? data.results.length;
+  return {
+    count,
+    page: normalized.page,
+    pageSize: normalized.pageSize,
+    totalPages: Math.ceil(count / normalized.pageSize),
+    results: data.results.map(toSound),
+  };
 }

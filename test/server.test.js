@@ -73,6 +73,10 @@ test("freesound_search returns matching structured content", async () => {
 
         assert.notEqual(result.isError, true);
         assert.deepEqual(result.structuredContent, {
+          count: 1,
+          page: 1,
+          pageSize: 15,
+          totalPages: 1,
           results: [
             {
               id: 7,
@@ -84,6 +88,48 @@ test("freesound_search returns matching structured content", async () => {
           ],
         });
         assert.match(result.content[0].text, /Birds/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_search forwards pagination and filters", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        assert.equal(parsed.searchParams.get("page"), "2");
+        assert.equal(parsed.searchParams.get("page_size"), "5");
+        assert.equal(parsed.searchParams.get("sort"), "duration_asc");
+        assert.equal(parsed.searchParams.get("filter"), "tag:birds");
+        return jsonResponse({ count: 0, results: [] });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_search",
+          arguments: {
+            query: "",
+            page: 2,
+            pageSize: 5,
+            sort: "duration_asc",
+            tags: ["birds"],
+          },
+        });
+
+        assert.notEqual(result.isError, true);
+        assert.deepEqual(result.structuredContent, {
+          count: 0,
+          page: 2,
+          pageSize: 5,
+          totalPages: 0,
+          results: [],
+        });
       }
     );
   } finally {

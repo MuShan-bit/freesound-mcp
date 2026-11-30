@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { searchSounds } from "./freesound/search.js";
 import { downloadSound } from "./freesound/sounds.js";
+import { SORT_OPTIONS, SOUND_TYPES } from "./freesound/types.js";
 import { VERSION } from "./version.js";
 
 const SERVER_NAME = "freesound-mcp";
@@ -10,6 +11,23 @@ const SERVER_INSTRUCTIONS =
   "Search, inspect, and download Creative Commons sounds from Freesound. " +
   "Always report the license and author returned with each sound, and only " +
   "download audio when the user asked for it.";
+
+const SOUND_SUMMARY_SCHEMA = z.object({
+  id: z.number().describe("Sound ID"),
+  name: z.string().describe("Sound name"),
+  duration: z.number().describe("Sound duration in seconds"),
+  license: z.string().describe("License name"),
+  preview: z.string().describe("Preview audio URL, or an empty string"),
+  username: z.string().optional().describe("Uploader username"),
+  tags: z.array(z.string()).optional().describe("Sound tags"),
+  type: z.string().optional().describe("Original file type"),
+  channels: z.number().optional().describe("Number of audio channels"),
+  samplerate: z.number().optional().describe("Sample rate in Hz"),
+  filesize: z.number().optional().describe("Original file size in bytes"),
+  downloads: z.number().optional().describe("Number of downloads"),
+  rating: z.number().optional().describe("Average rating (0-5)"),
+  score: z.number().optional().describe("Search relevance score"),
+});
 
 function errorResult(error: unknown): CallToolResult {
   const message = error instanceof Error ? error.message : String(error);
@@ -19,7 +37,7 @@ function errorResult(error: unknown): CallToolResult {
   };
 }
 
-function jsonResult(structuredContent: Record<string, unknown>): CallToolResult {
+function jsonResult(structuredContent: object): CallToolResult {
   return {
     content: [
       {
@@ -27,7 +45,7 @@ function jsonResult(structuredContent: Record<string, unknown>): CallToolResult 
         text: JSON.stringify(structuredContent, null, 2),
       },
     ],
-    structuredContent,
+    structuredContent: structuredContent as Record<string, unknown>,
   };
 }
 
@@ -42,38 +60,79 @@ export function createServer(): McpServer {
     {
       title: "Freesound Search",
       description:
-        "Search Freesound for Creative Commons sounds by keywords. Returns sound IDs, " +
-        "names, durations, licenses, and preview URLs.",
+        "Search Freesound for Creative Commons sounds by keywords, duration, " +
+        "license, tags, file type, category, or uploader. Results are paginated " +
+        "and can be sorted by relevance, duration, date, downloads, or rating.",
       inputSchema: {
-        query: z.string().describe("Search keywords"),
+        query: z
+          .string()
+          .describe("Search keywords. Use an empty string to browse all sounds."),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Page number, starting at 1 (default 1)"),
+        pageSize: z
+          .number()
+          .int()
+          .min(1)
+          .max(150)
+          .optional()
+          .describe("Results per page, 1-150 (default 15)"),
+        sort: z
+          .enum(SORT_OPTIONS)
+          .optional()
+          .describe("Sort order (default 'score')"),
+        minDuration: z
+          .number()
+          .nonnegative()
+          .optional()
+          .describe("Minimum duration in seconds"),
         maxDuration: z
           .number()
-          .describe("Maximum duration of sounds in seconds")
-          .optional(),
+          .positive()
+          .optional()
+          .describe("Maximum duration in seconds"),
         license: z
           .string()
           .describe(
             "License name, for example 'Creative Commons 0', 'Attribution', or 'Attribution NonCommercial'"
           )
           .optional(),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe("Tags that every result must contain (AND)"),
+        type: z
+          .enum(SOUND_TYPES)
+          .optional()
+          .describe("Original file type"),
+        category: z
+          .string()
+          .optional()
+          .describe(
+            "Broad Sound Taxonomy category, for example 'Instrument samples'"
+          ),
+        username: z.string().optional().describe("Uploader username"),
+        groupByPack: z
+          .boolean()
+          .optional()
+          .describe("Return at most one sound per pack (default false)"),
       },
       outputSchema: {
-        results: z.array(
-          z.object({
-            id: z.number().describe("Sound ID"),
-            name: z.string().optional().describe("Sound name"),
-            duration: z.number().optional().describe("Sound duration in seconds"),
-            license: z.string().optional().describe("Sound license"),
-            preview: z.string().optional().describe("Sound preview URL"),
-          })
-        ),
+        count: z.number().describe("Total number of matching sounds"),
+        page: z.number().describe("Current page number"),
+        pageSize: z.number().describe("Results per page"),
+        totalPages: z.number().describe("Total number of pages"),
+        results: z.array(SOUND_SUMMARY_SCHEMA),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (args): Promise<CallToolResult> => {
       try {
-        const sounds = await searchSounds(args);
-        return jsonResult({ results: sounds });
+        const result = await searchSounds(args);
+        return jsonResult(result);
       } catch (error) {
         return errorResult(error);
       }
