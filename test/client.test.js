@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FreesoundClient } from "../build/freesound/client.js";
+import { FreesoundError } from "../build/freesound/errors.js";
+import { jsonResponse, setEnv } from "./support/helpers.js";
+
+function isFreesoundError(code) {
+  return (error) => {
+    assert.ok(error instanceof FreesoundError, `expected FreesoundError, got ${error}`);
+    assert.equal(error.code, code);
+    return true;
+  };
+}
+
+test("builds URLs with query parameters and token authorization", async () => {
+  let captured;
+  const client = new FreesoundClient({
+    apiKey: "secret-key",
+    baseUrl: "https://example.test/apiv2/",
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return jsonResponse({ id: 1 });
+    },
+  });
+
+  const data = await client.getJson("/sounds/1/", {
+    params: new URLSearchParams({ fields: "id,name" }),
+  });
+
+  assert.deepEqual(data, { id: 1 });
+  assert.equal(captured.url, "https://example.test/apiv2/sounds/1/?fields=id%2Cname");
+  assert.equal(captured.init.headers.Authorization, "Token secret-key");
+  assert.equal(captured.init.headers.Accept, "application/json");
+  assert.ok(captured.init.signal instanceof AbortSignal);
+});
+
+test("resolves credentials lazily from the environment", async () => {
+  const restore = setEnv("FREESOUND_API_KEY", "env-key");
+  try {
+    let authorization;
+    const client = new FreesoundClient({
+      baseUrl: "https://example.test/apiv2",
+      fetchImpl: async (_url, init) => {
+        authorization = init.headers.Authorization;
+        return jsonResponse({});
+      },
+    });
+    await client.getJson("/sounds/1/");
+    assert.equal(authorization, "Token env-key");
+  } finally {
+    restore();
+  }
+});
+
+test("throws a helpful error when FREESOUND_API_KEY is missing", async () => {
+  const previous = process.env.FREESOUND_API_KEY;
+  delete process.env.FREESOUND_API_KEY;
+  try {
+    const client = new FreesoundClient({
+      baseUrl: "https://example.test/apiv2",
+      fetchImpl: async () => {
+        throw new Error("fetch should not be called");
+      },
+    });
+    await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("MISSING_API_KEY"));
+  } finally {
+    if (previous !== undefined) {
+      process.env.FREESOUND_API_KEY = previous;
+    }
+  }
+});
+
+test("uses a bearer token for OAuth2 requests", async () => {
+  let authorization;
+  const client = new FreesoundClient({
+    oauthToken: "oauth-token",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async (_url, init) => {
+      authorization = init.headers.Authorization;
+      return jsonResponse({});
+    },
+  });
+  await client.fetch("/sounds/1/download/", { auth: "oauth" });
+  assert.equal(authorization, "Bearer oauth-token");
+});
+
+test("maps 401 responses to UNAUTHORIZED errors", async () => {
+  const client = new FreesoundClient({
+    apiKey: "bad-key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () =>
+      jsonResponse({ detail: "Invalid token" }, { status: 401 }),
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), (error) => {
+    assert.ok(error instanceof FreesoundError);
+    assert.equal(error.code, "UNAUTHORIZED");
+    assert.equal(error.status, 401);
+    assert.match(error.message, /401/);
+    assert.match(error.message, /Invalid token/);
+    return true;
+  });
+});
+
+test("maps 404 responses to NOT_FOUND errors", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () => new Response("", { status: 404 }),
+  });
+
+  await assert.rejects(client.getJson("/sounds/999/"), isFreesoundError("NOT_FOUND"));
+});
+
+test("maps 429 responses to retryable RATE_LIMITED errors", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () => jsonResponse({ detail: "Slow down" }, { status: 429 }),
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), (error) => {
+    assert.ok(error instanceof FreesoundError);
+    assert.equal(error.code, "RATE_LIMITED");
+    assert.equal(error.retryable, true);
+    return true;
+  });
+});
+
+test("turns timeouts into TIMEOUT errors", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    timeoutMs: 10,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      }),
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("TIMEOUT"));
+});
+
+test("rejects responses that are not valid JSON", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () => new Response("<html>oops</html>", { status: 200 }),
+  });
+
+  await assert.rejects(client.getJson("/sounds/1/"), isFreesoundError("INVALID_RESPONSE"));
+});

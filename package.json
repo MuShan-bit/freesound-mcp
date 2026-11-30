@@ -17,7 +17,9 @@
     "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc && node scripts/postbuild.mjs",
     "typecheck": "tsc --noEmit",
-    "start": "node build/index.js"
+    "start": "node build/index.js",
+    "test": "npm run build && node --test \"test/**/*.test.js\"",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "keywords": [
     "mcp",

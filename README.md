@@ -112,6 +112,25 @@ Returns:
 - Input parameters are validated to prevent malicious IDs from being passed to the API
 - The server follows MCP security best practices for communication
 
+## Development
+
+```bash
+npm install
+npm run build       # compile TypeScript to build/
+npm test            # build + run the node:test suite
+npm run typecheck   # type-check without emitting
+```
+
+The test suite uses Node's built-in test runner and mocks `fetch`, so it runs
+offline without a Freesound API key.
+
+Project layout:
+
+- `src/index.ts` — stdio entry point and shutdown handling
+- `src/server.ts` — MCP tool registration and error mapping
+- `src/freesound/` — typed API client, search, and download logic
+- `test/` — unit tests and end-to-end MCP tests over an in-memory transport
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.

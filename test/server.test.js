@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../build/server.js";
+import { VERSION } from "../build/version.js";
+import {
+  bytesResponse,
+  createTempDir,
+  jsonResponse,
+  removeTempDir,
+  withApiKey,
+  withGlobalFetch,
+} from "./support/helpers.js";
+
+async function connect() {
+  const server = createServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  await client.connect(clientTransport);
+  return { server, client };
+}
+
+test("exposes both tools and reports the package version", async () => {
+  const { server, client } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(
+      tools.map((tool) => tool.name).sort(),
+      ["freesound_download", "freesound_search"]
+    );
+
+    const search = tools.find((tool) => tool.name === "freesound_search");
+    assert.equal(search.annotations.readOnlyHint, true);
+    assert.equal(search.inputSchema.required.includes("query"), true);
+
+    assert.equal(client.getServerVersion()?.version, VERSION);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("freesound_search returns matching structured content", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        assert.match(url, /\/search\/text\//);
+        assert.match(url, /query=birds/);
+        return jsonResponse({
+          count: 1,
+          results: [
+            {
+              id: 7,
+              name: "Birds",
+              duration: 12,
+              license: "Creative Commons 0",
+              previews: { "preview-hq-mp3": "https://cdn.example/7.mp3" },
+            },
+          ],
+        });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_search",
+          arguments: { query: "birds" },
+        });
+
+        assert.notEqual(result.isError, true);
+        assert.deepEqual(result.structuredContent, {
+          results: [
+            {
+              id: 7,
+              name: "Birds",
+              duration: 12,
+              license: "Creative Commons 0",
+              preview: "https://cdn.example/7.mp3",
+            },
+          ],
+        });
+        assert.match(result.content[0].text, /Birds/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_download writes the preview file", async () => {
+  const restoreKey = withApiKey();
+  const directory = createTempDir();
+  const audio = new Uint8Array([9, 8, 7, 6]);
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        if (url.endsWith("/sounds/42/")) {
+          return jsonResponse({
+            id: 42,
+            name: "Rain",
+            previews: { "preview-lq-mp3": "https://cdn.example/42-lq.mp3" },
+          });
+        }
+        if (url === "https://cdn.example/42-lq.mp3") {
+          return bytesResponse(audio);
+        }
+        return new Response("", { status: 404 });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_download",
+          arguments: { soundId: 42, quality: "lq", downloadDir: directory },
+        });
+
+        assert.notEqual(result.isError, true);
+        const filePath = result.structuredContent.filePath;
+        assert.equal(filePath, join(directory, "42_preview_lq.mp3"));
+        assert.deepEqual(new Uint8Array(readFileSync(filePath)), audio);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    removeTempDir(directory);
+    restoreKey();
+  }
+});
+
+test("API failures become friendly isError results", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async () => jsonResponse({ detail: "Invalid token" }, { status: 401 }),
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_search",
+          arguments: { query: "rain" },
+        });
+
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /401/);
+        assert.match(result.content[0].text, /Invalid token/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
