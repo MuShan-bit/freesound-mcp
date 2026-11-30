@@ -323,8 +323,9 @@ npm start           # run the compiled stdio server
 ```
 
 The test suite uses Node's built-in test runner and mocks `fetch`, so it runs
-offline without a Freesound API key. CI runs the same commands on Node.js 20,
-22, and 24.
+offline without a Freesound API key. The runner collects `*.test.js` files
+explicitly, so `npm test` also works on Node.js 20 and Windows shells. CI runs
+the same commands on Node.js 20, 22, and 24.
 
 Project layout:
 

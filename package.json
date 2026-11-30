@@ -19,7 +19,7 @@
     "build": "npm run clean && tsc && node scripts/postbuild.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node build/index.js",
-    "test": "npm run build && node --test \"test/**/*.test.js\"",
+    "test": "npm run build && node scripts/run-tests.mjs",
     "prepublishOnly": "npm run typecheck && npm test"
   },
   "keywords": [
