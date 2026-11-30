@@ -51,6 +51,12 @@ npm run build
 2. Set your API key as an environment variable:
 ```bash
 export FREESOUND_API_KEY=your_freesound_api_key_here
+
+# Optional: required only for original (non-preview) downloads
+export FREESOUND_OAUTH_TOKEN=your_freesound_oauth2_access_token
+
+# Optional: default download directory
+export FREESOUND_DOWNLOAD_DIR=~/freesound-downloads
 ```
 
 ## Configuration in Claude Desktop
@@ -139,15 +145,20 @@ relevance `score` for every result.
 
 #### 4. Freesound Download (`freesound_download`)
 
-Download a sound from Freesound by sound ID.
+Download a preview MP3/OGG, or the original uploaded file when OAuth2 is configured.
 
 Parameters:
 - `soundId` (required): ID of the sound to download
-- `quality` (optional): Audio quality ('hq' for high quality or 'lq' for low quality), defaults to 'lq'
-- `downloadDir` (optional): Custom download directory, defaults to ~/.freesound-mcp/downloads
+- `quality` (optional): `hq` or `lq` for previews, or `original` for the uploaded file (default `lq`). `original` requires `FREESOUND_OAUTH_TOKEN`
+- `filename` (optional): Output filename. Path separators and unsafe characters are stripped, and the correct extension is enforced
+- `downloadDir` (optional): Custom download directory (supports `~`), defaults to `FREESOUND_DOWNLOAD_DIR` or `~/.freesound-mcp/downloads`
 
 Returns:
-- `filePath`: Path where the file was downloaded
+- `filePath`, `soundId`, `name`, `quality`, `format`, `bytes`, `duration`, `license`, `sourceUrl`
+
+Notes:
+- Previews are MP3/OGG transcodes, not the original upload. Use `quality: "original"` with OAuth2 to fetch the uploaded file
+- Downloads are streamed to a temporary file and atomically renamed, so interrupted downloads never leave a partial file under the final name
 
 ## Security Considerations
 

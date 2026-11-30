@@ -5,6 +5,7 @@ import { searchSounds } from "./freesound/search.js";
 import { getSimilarSounds } from "./freesound/similar.js";
 import { downloadSound, getSound } from "./freesound/sounds.js";
 import {
+  AUDIO_QUALITIES,
   SIMILARITY_SPACES,
   SORT_OPTIONS,
   SOUND_TYPES,
@@ -258,33 +259,53 @@ export function createServer(): McpServer {
     {
       title: "Freesound Download",
       description:
-        "Download a Freesound sound preview (MP3) to the local filesystem and return " +
-        "the absolute file path.",
+        "Download a Freesound sound to the local filesystem and return the absolute " +
+        "path and file metadata. 'hq'/'lq' fetch MP3 or OGG previews; 'original' " +
+        "fetches the uploaded file and requires FREESOUND_OAUTH_TOKEN.",
       inputSchema: {
         soundId: z.number().int().positive().describe("ID of the sound to download"),
         quality: z
-          .enum(["hq", "lq"])
-          .describe("Audio quality: 'hq' for high quality or 'lq' for low quality")
+          .enum(AUDIO_QUALITIES)
+          .describe(
+            "'hq' or 'lq' for previews, or 'original' for the uploaded file (requires FREESOUND_OAUTH_TOKEN)"
+          )
           .optional()
           .default("lq"),
+        filename: z
+          .string()
+          .describe(
+            "Optional output filename; unsafe characters are stripped and the correct extension is enforced"
+          )
+          .optional(),
         downloadDir: z
           .string()
-          .describe("Custom download directory, defaults to ~/.freesound-mcp/downloads")
+          .describe(
+            "Custom download directory, defaults to FREESOUND_DOWNLOAD_DIR or ~/.freesound-mcp/downloads"
+          )
           .optional(),
       },
       outputSchema: {
-        filePath: z.string().describe("Path where the file was downloaded"),
+        filePath: z.string().describe("Absolute path of the saved file"),
+        soundId: z.number().describe("Freesound sound ID"),
+        name: z.string().describe("Sound name"),
+        quality: z.enum(AUDIO_QUALITIES).describe("Downloaded quality"),
+        format: z.string().describe("File extension without the dot"),
+        bytes: z.number().describe("Size of the saved file in bytes"),
+        duration: z.number().describe("Sound duration in seconds"),
+        license: z.string().describe("License name"),
+        sourceUrl: z.string().describe("URL the audio was downloaded from"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args): Promise<CallToolResult> => {
       try {
-        const filePath = await downloadSound({
+        const result = await downloadSound({
           soundId: args.soundId,
           quality: args.quality,
+          filename: args.filename,
           downloadDir: args.downloadDir,
         });
-        return jsonResult({ filePath });
+        return jsonResult(result);
       } catch (error) {
         return errorResult(error);
       }

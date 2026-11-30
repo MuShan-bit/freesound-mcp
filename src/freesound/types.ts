@@ -1,4 +1,6 @@
-export type AudioQuality = "hq" | "lq";
+export const AUDIO_QUALITIES = ["hq", "lq", "original"] as const;
+
+export type AudioQuality = (typeof AUDIO_QUALITIES)[number];
 
 export const SORT_OPTIONS = [
   "score",
@@ -164,4 +166,17 @@ export interface DownloadSoundInput {
   soundId: number;
   quality?: AudioQuality;
   downloadDir?: string;
+  filename?: string;
+}
+
+export interface DownloadResult {
+  filePath: string;
+  soundId: number;
+  name: string;
+  quality: AudioQuality;
+  format: string;
+  bytes: number;
+  duration: number;
+  license: string;
+  sourceUrl: string;
 }

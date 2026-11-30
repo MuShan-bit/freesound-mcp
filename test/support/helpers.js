@@ -39,6 +39,16 @@ export function setEnv(name, value) {
   };
 }
 
+export function deleteEnv(name) {
+  const previous = process.env[name];
+  delete process.env[name];
+  return () => {
+    if (previous !== undefined) {
+      process.env[name] = previous;
+    }
+  };
+}
+
 export function withApiKey(value = "test-api-key") {
   return setEnv("FREESOUND_API_KEY", value);
 }

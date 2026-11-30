@@ -9,6 +9,7 @@ import { VERSION } from "../build/version.js";
 import {
   bytesResponse,
   createTempDir,
+  deleteEnv,
   jsonResponse,
   removeTempDir,
   withApiKey,
@@ -269,7 +270,8 @@ test("freesound_download writes the preview file", async () => {
   try {
     await withGlobalFetch(
       async (url) => {
-        if (url.endsWith("/sounds/42/")) {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/42/") {
           return jsonResponse({
             id: 42,
             name: "Rain",
@@ -288,15 +290,60 @@ test("freesound_download writes the preview file", async () => {
         });
 
         assert.notEqual(result.isError, true);
-        const filePath = result.structuredContent.filePath;
-        assert.equal(filePath, join(directory, "42_preview_lq.mp3"));
-        assert.deepEqual(new Uint8Array(readFileSync(filePath)), audio);
+        assert.deepEqual(result.structuredContent, {
+          filePath: join(directory, "42_rain_preview-lq.mp3"),
+          soundId: 42,
+          name: "Rain",
+          quality: "lq",
+          format: "mp3",
+          bytes: audio.length,
+          duration: 0,
+          license: "",
+          sourceUrl: "https://cdn.example/42-lq.mp3",
+        });
+        assert.deepEqual(
+          new Uint8Array(readFileSync(result.structuredContent.filePath)),
+          audio
+        );
       }
     );
   } finally {
     await client.close();
     await server.close();
     removeTempDir(directory);
+    restoreKey();
+  }
+});
+
+test("original downloads without OAuth2 return a friendly error", async () => {
+  const restoreKey = withApiKey();
+  const restoreToken = deleteEnv("FREESOUND_OAUTH_TOKEN");
+  const directory = createTempDir();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async () =>
+        jsonResponse({
+          id: 42,
+          name: "Rain",
+          type: "wav",
+          download: "https://freesound.org/apiv2/sounds/42/download/",
+        }),
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_download",
+          arguments: { soundId: 42, quality: "original", downloadDir: directory },
+        });
+
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /FREESOUND_OAUTH_TOKEN/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    removeTempDir(directory);
+    restoreToken();
     restoreKey();
   }
 });
