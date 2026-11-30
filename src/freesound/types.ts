@@ -36,11 +36,52 @@ export interface Sound {
   score?: number;
 }
 
+/** Detailed metadata returned by the sound instance endpoint. */
+export interface SoundDetails {
+  id: number;
+  name: string;
+  description: string;
+  tags: string[];
+  license: string;
+  username: string;
+  duration: number;
+  type?: string;
+  channels?: number;
+  samplerate?: number;
+  filesize?: number;
+  bitrate?: number;
+  bitdepth?: number;
+  created?: string;
+  url?: string;
+  downloadUrl?: string;
+  previewHqMp3?: string;
+  previewLqMp3?: string;
+  previewHqOgg?: string;
+  previewLqOgg?: string;
+  waveformUrl?: string;
+  spectrogramUrl?: string;
+  downloads?: number;
+  rating?: number;
+  numRatings?: number;
+  numComments?: number;
+  category?: string;
+  subcategory?: string;
+  pack?: string;
+  genAiPreference?: string;
+}
+
 export interface RawPreviewMap {
   "preview-hq-mp3"?: string;
   "preview-lq-mp3"?: string;
   "preview-hq-ogg"?: string;
   "preview-lq-ogg"?: string;
+}
+
+export interface RawImageMap {
+  waveform_l?: string;
+  waveform_m?: string;
+  spectral_l?: string;
+  spectral_m?: string;
 }
 
 /**
@@ -50,17 +91,30 @@ export interface RawPreviewMap {
 export interface RawSound {
   id: number;
   name?: string;
+  description?: string;
   duration?: number;
   license?: string;
   previews?: RawPreviewMap;
+  images?: RawImageMap;
   type?: string;
   username?: string;
   tags?: string[];
   channels?: number;
   samplerate?: number;
   filesize?: number;
+  bitrate?: number;
+  bitdepth?: number;
+  created?: string;
+  url?: string;
+  download?: string;
   num_downloads?: number;
   avg_rating?: number;
+  num_ratings?: number;
+  num_comments?: number;
+  category?: string;
+  subcategory?: string;
+  pack?: string;
+  gen_ai_preference?: string;
   score?: number;
   [key: string]: unknown;
 }

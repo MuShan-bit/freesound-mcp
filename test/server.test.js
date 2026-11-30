@@ -30,7 +30,7 @@ test("exposes both tools and reports the package version", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["freesound_download", "freesound_search"]
+      ["freesound_download", "freesound_get_sound", "freesound_search"]
     );
 
     const search = tools.find((tool) => tool.name === "freesound_search");
@@ -130,6 +130,74 @@ test("freesound_search forwards pagination and filters", async () => {
           totalPages: 0,
           results: [],
         });
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_get_sound returns detailed metadata", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        assert.equal(parsed.pathname, "/apiv2/sounds/7/");
+        assert.ok(parsed.searchParams.get("fields"));
+        return jsonResponse({
+          id: 7,
+          name: "Birds",
+          description: "Birds at dawn",
+          tags: ["birds", "dawn"],
+          license: "Creative Commons 0",
+          username: "alice",
+          duration: 12,
+          type: "wav",
+          previews: { "preview-hq-mp3": "https://cdn.example/7.mp3" },
+        });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_get_sound",
+          arguments: { soundId: 7 },
+        });
+
+        assert.notEqual(result.isError, true);
+        assert.equal(result.structuredContent.id, 7);
+        assert.equal(result.structuredContent.name, "Birds");
+        assert.equal(result.structuredContent.username, "alice");
+        assert.deepEqual(result.structuredContent.tags, ["birds", "dawn"]);
+        assert.equal(
+          result.structuredContent.previewHqMp3,
+          "https://cdn.example/7.mp3"
+        );
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_get_sound reports missing sounds", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async () => jsonResponse({ detail: "Not found." }, { status: 404 }),
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_get_sound",
+          arguments: { soundId: 999999999 },
+        });
+
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /404/);
       }
     );
   } finally {

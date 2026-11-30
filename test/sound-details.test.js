@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FreesoundClient } from "../build/freesound/client.js";
+import { DETAIL_FIELDS, getSound } from "../build/freesound/sounds.js";
+import { jsonResponse } from "./support/helpers.js";
+
+const RAW_SOUND = {
+  id: 123,
+  name: "Rain",
+  description: "Heavy rain on a roof",
+  tags: ["rain", "nature"],
+  license: "Attribution",
+  username: "alice",
+  duration: 12.3,
+  type: "wav",
+  channels: 2,
+  samplerate: 44100,
+  filesize: 1024,
+  bitrate: 1411,
+  bitdepth: 16,
+  created: "2020-01-01T00:00:00",
+  url: "https://freesound.org/s/123/",
+  download: "https://freesound.org/apiv2/sounds/123/download/",
+  previews: {
+    "preview-hq-mp3": "https://cdn.example/123-hq.mp3",
+    "preview-lq-mp3": "https://cdn.example/123-lq.mp3",
+    "preview-hq-ogg": "https://cdn.example/123-hq.ogg",
+    "preview-lq-ogg": "https://cdn.example/123-lq.ogg",
+  },
+  images: {
+    waveform_l: "https://cdn.example/123-wave.png",
+    spectral_m: "https://cdn.example/123-spectral.png",
+  },
+  num_downloads: 5,
+  avg_rating: 4.2,
+  num_ratings: 3,
+  num_comments: 1,
+  category: "Nature sounds",
+  subcategory: "Rain",
+  pack: "https://freesound.org/apiv2/packs/1/",
+  gen_ai_preference: "no-gen-ai",
+};
+
+test("getSound requests detail fields and maps the response", async () => {
+  let requestedFields;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      assert.match(parsed.pathname, /\/sounds\/123\/$/);
+      requestedFields = parsed.searchParams.get("fields");
+      return jsonResponse(RAW_SOUND);
+    },
+  });
+
+  const details = await getSound(123, client);
+  assert.equal(requestedFields, DETAIL_FIELDS);
+  assert.deepEqual(details, {
+    id: 123,
+    name: "Rain",
+    description: "Heavy rain on a roof",
+    tags: ["rain", "nature"],
+    license: "Attribution",
+    username: "alice",
+    duration: 12.3,
+    type: "wav",
+    channels: 2,
+    samplerate: 44100,
+    filesize: 1024,
+    bitrate: 1411,
+    bitdepth: 16,
+    created: "2020-01-01T00:00:00",
+    url: "https://freesound.org/s/123/",
+    downloadUrl: "https://freesound.org/apiv2/sounds/123/download/",
+    previewHqMp3: "https://cdn.example/123-hq.mp3",
+    previewLqMp3: "https://cdn.example/123-lq.mp3",
+    previewHqOgg: "https://cdn.example/123-hq.ogg",
+    previewLqOgg: "https://cdn.example/123-lq.ogg",
+    waveformUrl: "https://cdn.example/123-wave.png",
+    spectrogramUrl: "https://cdn.example/123-spectral.png",
+    downloads: 5,
+    rating: 4.2,
+    numRatings: 3,
+    numComments: 1,
+    category: "Nature sounds",
+    subcategory: "Rain",
+    pack: "https://freesound.org/apiv2/packs/1/",
+    genAiPreference: "no-gen-ai",
+  });
+});
+
+test("getSound omits optional fields that the API does not return", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () => jsonResponse({ id: 1 }),
+  });
+
+  const details = await getSound(1, client);
+  assert.deepEqual(details, {
+    id: 1,
+    name: "",
+    description: "",
+    tags: [],
+    license: "",
+    username: "",
+    duration: 0,
+  });
+});
+
+test("getSound rejects invalid IDs before calling the API", async () => {
+  let called = false;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    fetchImpl: async () => {
+      called = true;
+      return jsonResponse({});
+    },
+  });
+
+  await assert.rejects(getSound(-1, client), (error) => {
+    assert.equal(error.code, "INVALID_INPUT");
+    return true;
+  });
+  assert.equal(called, false);
+});
+
+test("getSound rejects malformed responses", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () => jsonResponse({ name: "missing id" }),
+  });
+
+  await assert.rejects(getSound(1, client), (error) => {
+    assert.equal(error.code, "INVALID_RESPONSE");
+    return true;
+  });
+});

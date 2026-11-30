@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { searchSounds } from "./freesound/search.js";
-import { downloadSound } from "./freesound/sounds.js";
+import { downloadSound, getSound } from "./freesound/sounds.js";
 import { SORT_OPTIONS, SOUND_TYPES } from "./freesound/types.js";
 import { VERSION } from "./version.js";
 
@@ -28,6 +28,45 @@ const SOUND_SUMMARY_SCHEMA = z.object({
   rating: z.number().optional().describe("Average rating (0-5)"),
   score: z.number().optional().describe("Search relevance score"),
 });
+
+const SOUND_DETAILS_SHAPE = {
+  id: z.number().describe("Sound ID"),
+  name: z.string().describe("Sound name"),
+  description: z.string().describe("Uploader description"),
+  tags: z.array(z.string()).describe("Sound tags"),
+  license: z.string().describe("License name"),
+  username: z.string().describe("Uploader username"),
+  duration: z.number().describe("Sound duration in seconds"),
+  type: z.string().optional().describe("Original file type"),
+  channels: z.number().optional().describe("Number of audio channels"),
+  samplerate: z.number().optional().describe("Sample rate in Hz"),
+  filesize: z.number().optional().describe("Original file size in bytes"),
+  bitrate: z.number().optional().describe("Encoding bitrate in kbps"),
+  bitdepth: z.number().optional().describe("Encoding bit depth"),
+  created: z.string().optional().describe("Upload timestamp"),
+  url: z.string().optional().describe("Freesound page URL"),
+  downloadUrl: z
+    .string()
+    .optional()
+    .describe("Original download endpoint (requires OAuth2)"),
+  previewHqMp3: z.string().optional().describe("High quality MP3 preview URL"),
+  previewLqMp3: z.string().optional().describe("Low quality MP3 preview URL"),
+  previewHqOgg: z.string().optional().describe("High quality OGG preview URL"),
+  previewLqOgg: z.string().optional().describe("Low quality OGG preview URL"),
+  waveformUrl: z.string().optional().describe("Waveform image URL"),
+  spectrogramUrl: z.string().optional().describe("Spectrogram image URL"),
+  downloads: z.number().optional().describe("Number of downloads"),
+  rating: z.number().optional().describe("Average rating (0-5)"),
+  numRatings: z.number().optional().describe("Number of ratings"),
+  numComments: z.number().optional().describe("Number of comments"),
+  category: z.string().optional().describe("Broad Sound Taxonomy category"),
+  subcategory: z.string().optional().describe("Broad Sound Taxonomy subcategory"),
+  pack: z.string().optional().describe("Pack API URL, when the sound belongs to a pack"),
+  genAiPreference: z
+    .string()
+    .optional()
+    .describe("Uploader preference for generative AI training"),
+};
 
 function errorResult(error: unknown): CallToolResult {
   const message = error instanceof Error ? error.message : String(error);
@@ -133,6 +172,30 @@ export function createServer(): McpServer {
       try {
         const result = await searchSounds(args);
         return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_get_sound",
+    {
+      title: "Freesound Sound Details",
+      description:
+        "Get detailed metadata for a single Freesound sound: description, author, " +
+        "tags, license, technical audio properties, preview URLs, waveform and " +
+        "spectrogram images, and the original download endpoint.",
+      inputSchema: {
+        soundId: z.number().int().positive().describe("Freesound sound ID"),
+      },
+      outputSchema: SOUND_DETAILS_SHAPE,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const details = await getSound(args.soundId);
+        return jsonResult(details);
       } catch (error) {
         return errorResult(error);
       }

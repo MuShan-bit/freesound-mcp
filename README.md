@@ -10,7 +10,7 @@ Freesound-MCP is designed to simplify the integration of copyright-free sound re
 
 - 🔍 **Search Sounds**: Search by keywords with pagination, sorting, and filters for duration, license, tags, file type, category, and uploader
 - ⬇️ **Download Sounds**: Download preview MP3s by sound ID and save them locally
-- 🎵 **Metadata Support**: Inspect duration, license, author, tags, sample rate, downloads, and preview links
+- 🎵 **Metadata Support**: Inspect full sound details (author, license, tags, sample rate, preview links, waveform images) with `freesound_get_sound`
 
 ## Features
 
@@ -74,6 +74,7 @@ Once configured in Claude, you can use natural language commands such as:
 
 - "Find me a rainforest ambient sound under 30 seconds"
 - "Search for CC0 piano samples, newest first, 5 per page"
+- "Show me the details for sound #123456"
 - "Download sound #123456 as high quality"
 
 ### Available Tools
@@ -102,7 +103,24 @@ Returns:
   - `id`, `name`, `duration`, `license`, `preview`
   - `username`, `tags`, `type`, `channels`, `samplerate`, `filesize`, `downloads`, `rating`, `score` (when provided by the API)
 
-#### 2. Freesound Download (`freesound_download`)
+#### 2. Freesound Sound Details (`freesound_get_sound`)
+
+Get detailed metadata for a single sound, including its description, author,
+license, technical audio properties, preview URLs, and visualization links.
+
+Parameters:
+- `soundId` (required): Freesound sound ID
+
+Returns:
+- `id`, `name`, `description`, `tags`, `license`, `username`, `duration`
+- `type`, `channels`, `samplerate`, `filesize`, `bitrate`, `bitdepth`, `created`
+- `url`, `downloadUrl` (the original download endpoint requires OAuth2)
+- `previewHqMp3`, `previewLqMp3`, `previewHqOgg`, `previewLqOgg`
+- `waveformUrl`, `spectrogramUrl`
+- `downloads`, `rating`, `numRatings`, `numComments`
+- `category`, `subcategory`, `pack`, `genAiPreference`
+
+#### 3. Freesound Download (`freesound_download`)
 
 Download a sound from Freesound by sound ID.
 
