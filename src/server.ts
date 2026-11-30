@@ -10,6 +10,8 @@ import {
   SORT_OPTIONS,
   SOUND_TYPES,
 } from "./freesound/types.js";
+import { registerPrompts } from "./prompts.js";
+import { registerResources } from "./resources.js";
 import { VERSION } from "./version.js";
 
 const SERVER_NAME = "freesound-mcp";
@@ -311,6 +313,9 @@ export function createServer(): McpServer {
       }
     }
   );
+
+  registerResources(server);
+  registerPrompts(server);
 
   return server;
 }

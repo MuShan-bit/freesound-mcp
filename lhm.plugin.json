@@ -1,0 +1,741 @@
+{
+  "author": "mushan",
+  "description": "Model Context Protocol (MCP) server for searching and downloading sounds from Freesound.",
+  "homepage": "https://github.com/MuShan-bit/freesound-mcp#readme",
+  "identifier": "mushan-bit-freesound-mcp",
+  "name": "freesound-mcp",
+  "prompts": [
+    {
+      "name": "freesound_search_plan",
+      "title": "Plan a Freesound Search",
+      "description": "Create and execute a Freesound search plan for a sound-design or media brief.",
+      "arguments": [
+        {
+          "name": "brief",
+          "description": "What kind of sound you need and where it will be used",
+          "required": true
+        },
+        {
+          "name": "maxDuration",
+          "description": "Maximum duration in seconds",
+          "required": false
+        },
+        {
+          "name": "license",
+          "description": "Required license, e.g. 'Creative Commons 0'",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "freesound_license_attribution",
+      "title": "Generate Freesound Attribution",
+      "description": "Produce a one-line credit, a credits block, and license obligations for a Freesound sound.",
+      "arguments": [
+        {
+          "name": "soundName",
+          "description": "Name of the sound",
+          "required": true
+        },
+        {
+          "name": "author",
+          "description": "Uploader username",
+          "required": true
+        },
+        {
+          "name": "license",
+          "description": "License name, e.g. 'Attribution'",
+          "required": true
+        },
+        {
+          "name": "sourceUrl",
+          "description": "Freesound page URL for the sound",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "freesound_sound_design_palette",
+      "title": "Build a Freesound Sound Palette",
+      "description": "Build a layered sound palette (ambience, foley, accents) from Freesound search and similar sounds.",
+      "arguments": [
+        {
+          "name": "scene",
+          "description": "Scene, setting, or interaction to sonify",
+          "required": true
+        },
+        {
+          "name": "mood",
+          "description": "Desired mood or energy",
+          "required": false
+        },
+        {
+          "name": "maxDuration",
+          "description": "Maximum duration per sound in seconds",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "name": "freesound-license-guide",
+      "title": "Freesound License Guide",
+      "uri": "freesound://guides/licensing",
+      "description": "Creative Commons license rules and an attribution template for Freesound sounds.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "name": "freesound-search-guide",
+      "title": "Freesound Search Guide",
+      "uri": "freesound://guides/search",
+      "description": "Keyword syntax, filters, sorting, pagination, and follow-up tools for Freesound searches.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "name": "freesound-sound-metadata",
+      "title": "Freesound Sound Metadata",
+      "uriTemplate": "freesound://sounds/{soundId}",
+      "description": "Detailed JSON metadata for a Freesound sound, addressed by freesound://sounds/<id>.",
+      "mimeType": "application/json"
+    }
+  ],
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "freesound",
+    "audio",
+    "sound",
+    "ai",
+    "claude"
+  ],
+  "tools": [
+    {
+      "name": "freesound_search",
+      "title": "Freesound Search",
+      "description": "Search Freesound for Creative Commons sounds by keywords, duration, license, tags, file type, category, or uploader. Results are paginated and can be sorted by relevance, duration, date, downloads, or rating.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search keywords. Use an empty string to browse all sounds."
+          },
+          "page": {
+            "description": "Page number, starting at 1 (default 1)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "description": "Results per page, 1-150 (default 15)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 150
+          },
+          "sort": {
+            "description": "Sort order (default 'score')",
+            "type": "string",
+            "enum": [
+              "score",
+              "duration_desc",
+              "duration_asc",
+              "created_desc",
+              "created_asc",
+              "downloads_desc",
+              "downloads_asc",
+              "rating_desc",
+              "rating_asc"
+            ]
+          },
+          "minDuration": {
+            "description": "Minimum duration in seconds",
+            "type": "number",
+            "minimum": 0
+          },
+          "maxDuration": {
+            "description": "Maximum duration in seconds",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "license": {
+            "type": "string",
+            "description": "License name, for example 'Creative Commons 0', 'Attribution', or 'Attribution NonCommercial'"
+          },
+          "tags": {
+            "description": "Tags that every result must contain (AND)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "description": "Original file type",
+            "type": "string",
+            "enum": [
+              "wav",
+              "aif",
+              "aiff",
+              "ogg",
+              "mp3",
+              "m4a",
+              "flac"
+            ]
+          },
+          "category": {
+            "description": "Broad Sound Taxonomy category, for example 'Instrument samples'",
+            "type": "string"
+          },
+          "username": {
+            "description": "Uploader username",
+            "type": "string"
+          },
+          "groupByPack": {
+            "description": "Return at most one sound per pack (default false)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "description": "Total number of matching sounds"
+          },
+          "page": {
+            "type": "number",
+            "description": "Current page number"
+          },
+          "pageSize": {
+            "type": "number",
+            "description": "Results per page"
+          },
+          "totalPages": {
+            "type": "number",
+            "description": "Total number of pages"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number",
+                  "description": "Sound ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Sound name"
+                },
+                "duration": {
+                  "type": "number",
+                  "description": "Sound duration in seconds"
+                },
+                "license": {
+                  "type": "string",
+                  "description": "License name"
+                },
+                "preview": {
+                  "type": "string",
+                  "description": "Preview audio URL, or an empty string"
+                },
+                "username": {
+                  "description": "Uploader username",
+                  "type": "string"
+                },
+                "tags": {
+                  "description": "Sound tags",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "type": {
+                  "description": "Original file type",
+                  "type": "string"
+                },
+                "channels": {
+                  "description": "Number of audio channels",
+                  "type": "number"
+                },
+                "samplerate": {
+                  "description": "Sample rate in Hz",
+                  "type": "number"
+                },
+                "filesize": {
+                  "description": "Original file size in bytes",
+                  "type": "number"
+                },
+                "downloads": {
+                  "description": "Number of downloads",
+                  "type": "number"
+                },
+                "rating": {
+                  "description": "Average rating (0-5)",
+                  "type": "number"
+                },
+                "score": {
+                  "description": "Search relevance score",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "duration",
+                "license",
+                "preview"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "count",
+          "page",
+          "pageSize",
+          "totalPages",
+          "results"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "freesound_similar",
+      "title": "Freesound Similar Sounds",
+      "description": "Find sounds that are acoustically or semantically similar to a reference Freesound sound. Results include relevance scores and support pagination.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "soundId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Reference Freesound sound ID"
+          },
+          "page": {
+            "description": "Page number, starting at 1 (default 1)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "description": "Results per page, 1-150 (default 15)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 150
+          },
+          "similaritySpace": {
+            "description": "Similarity embedding space (default: API default)",
+            "type": "string",
+            "enum": [
+              "laion_clap",
+              "freesound_classic"
+            ]
+          }
+        },
+        "required": [
+          "soundId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "description": "Total number of matching sounds"
+          },
+          "page": {
+            "type": "number",
+            "description": "Current page number"
+          },
+          "pageSize": {
+            "type": "number",
+            "description": "Results per page"
+          },
+          "totalPages": {
+            "type": "number",
+            "description": "Total number of pages"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number",
+                  "description": "Sound ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Sound name"
+                },
+                "duration": {
+                  "type": "number",
+                  "description": "Sound duration in seconds"
+                },
+                "license": {
+                  "type": "string",
+                  "description": "License name"
+                },
+                "preview": {
+                  "type": "string",
+                  "description": "Preview audio URL, or an empty string"
+                },
+                "username": {
+                  "description": "Uploader username",
+                  "type": "string"
+                },
+                "tags": {
+                  "description": "Sound tags",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "type": {
+                  "description": "Original file type",
+                  "type": "string"
+                },
+                "channels": {
+                  "description": "Number of audio channels",
+                  "type": "number"
+                },
+                "samplerate": {
+                  "description": "Sample rate in Hz",
+                  "type": "number"
+                },
+                "filesize": {
+                  "description": "Original file size in bytes",
+                  "type": "number"
+                },
+                "downloads": {
+                  "description": "Number of downloads",
+                  "type": "number"
+                },
+                "rating": {
+                  "description": "Average rating (0-5)",
+                  "type": "number"
+                },
+                "score": {
+                  "description": "Search relevance score",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "duration",
+                "license",
+                "preview"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "count",
+          "page",
+          "pageSize",
+          "totalPages",
+          "results"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "freesound_get_sound",
+      "title": "Freesound Sound Details",
+      "description": "Get detailed metadata for a single Freesound sound: description, author, tags, license, technical audio properties, preview URLs, waveform and spectrogram images, and the original download endpoint.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "soundId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Freesound sound ID"
+          }
+        },
+        "required": [
+          "soundId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Sound ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sound name"
+          },
+          "description": {
+            "type": "string",
+            "description": "Uploader description"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sound tags"
+          },
+          "license": {
+            "type": "string",
+            "description": "License name"
+          },
+          "username": {
+            "type": "string",
+            "description": "Uploader username"
+          },
+          "duration": {
+            "type": "number",
+            "description": "Sound duration in seconds"
+          },
+          "type": {
+            "description": "Original file type",
+            "type": "string"
+          },
+          "channels": {
+            "description": "Number of audio channels",
+            "type": "number"
+          },
+          "samplerate": {
+            "description": "Sample rate in Hz",
+            "type": "number"
+          },
+          "filesize": {
+            "description": "Original file size in bytes",
+            "type": "number"
+          },
+          "bitrate": {
+            "description": "Encoding bitrate in kbps",
+            "type": "number"
+          },
+          "bitdepth": {
+            "description": "Encoding bit depth",
+            "type": "number"
+          },
+          "created": {
+            "description": "Upload timestamp",
+            "type": "string"
+          },
+          "url": {
+            "description": "Freesound page URL",
+            "type": "string"
+          },
+          "downloadUrl": {
+            "description": "Original download endpoint (requires OAuth2)",
+            "type": "string"
+          },
+          "previewHqMp3": {
+            "description": "High quality MP3 preview URL",
+            "type": "string"
+          },
+          "previewLqMp3": {
+            "description": "Low quality MP3 preview URL",
+            "type": "string"
+          },
+          "previewHqOgg": {
+            "description": "High quality OGG preview URL",
+            "type": "string"
+          },
+          "previewLqOgg": {
+            "description": "Low quality OGG preview URL",
+            "type": "string"
+          },
+          "waveformUrl": {
+            "description": "Waveform image URL",
+            "type": "string"
+          },
+          "spectrogramUrl": {
+            "description": "Spectrogram image URL",
+            "type": "string"
+          },
+          "downloads": {
+            "description": "Number of downloads",
+            "type": "number"
+          },
+          "rating": {
+            "description": "Average rating (0-5)",
+            "type": "number"
+          },
+          "numRatings": {
+            "description": "Number of ratings",
+            "type": "number"
+          },
+          "numComments": {
+            "description": "Number of comments",
+            "type": "number"
+          },
+          "category": {
+            "description": "Broad Sound Taxonomy category",
+            "type": "string"
+          },
+          "subcategory": {
+            "description": "Broad Sound Taxonomy subcategory",
+            "type": "string"
+          },
+          "pack": {
+            "description": "Pack API URL, when the sound belongs to a pack",
+            "type": "string"
+          },
+          "genAiPreference": {
+            "description": "Uploader preference for generative AI training",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "tags",
+          "license",
+          "username",
+          "duration"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "freesound_download",
+      "title": "Freesound Download",
+      "description": "Download a Freesound sound to the local filesystem and return the absolute path and file metadata. 'hq'/'lq' fetch MP3 or OGG previews; 'original' fetches the uploaded file and requires FREESOUND_OAUTH_TOKEN.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "soundId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "ID of the sound to download"
+          },
+          "quality": {
+            "default": "lq",
+            "type": "string",
+            "enum": [
+              "hq",
+              "lq",
+              "original"
+            ],
+            "description": "'hq' or 'lq' for previews, or 'original' for the uploaded file (requires FREESOUND_OAUTH_TOKEN)"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Optional output filename; unsafe characters are stripped and the correct extension is enforced"
+          },
+          "downloadDir": {
+            "type": "string",
+            "description": "Custom download directory, defaults to FREESOUND_DOWNLOAD_DIR or ~/.freesound-mcp/downloads"
+          }
+        },
+        "required": [
+          "soundId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "filePath": {
+            "type": "string",
+            "description": "Absolute path of the saved file"
+          },
+          "soundId": {
+            "type": "number",
+            "description": "Freesound sound ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sound name"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "hq",
+              "lq",
+              "original"
+            ],
+            "description": "Downloaded quality"
+          },
+          "format": {
+            "type": "string",
+            "description": "File extension without the dot"
+          },
+          "bytes": {
+            "type": "number",
+            "description": "Size of the saved file in bytes"
+          },
+          "duration": {
+            "type": "number",
+            "description": "Sound duration in seconds"
+          },
+          "license": {
+            "type": "string",
+            "description": "License name"
+          },
+          "sourceUrl": {
+            "type": "string",
+            "description": "URL the audio was downloaded from"
+          }
+        },
+        "required": [
+          "filePath",
+          "soundId",
+          "name",
+          "quality",
+          "format",
+          "bytes",
+          "duration",
+          "license",
+          "sourceUrl"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ],
+  "version": "1.2.0"
+}

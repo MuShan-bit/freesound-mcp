@@ -125,6 +125,24 @@ test("the built server handles the full workflow over stdio", async () => {
     );
     assert.equal(client.getServerVersion()?.version, VERSION);
 
+    const { resources } = await client.listResources();
+    assert.ok(
+      resources.some((resource) => resource.uri === "freesound://guides/licensing")
+    );
+    const { prompts } = await client.listPrompts();
+    assert.ok(
+      prompts.some((prompt) => prompt.name === "freesound_search_plan")
+    );
+    const guide = await client.readResource({
+      uri: "freesound://guides/licensing",
+    });
+    assert.match(guide.contents[0].text, /Attribution/);
+    const renderedPrompt = await client.getPrompt({
+      name: "freesound_search_plan",
+      arguments: { brief: "rain" },
+    });
+    assert.match(renderedPrompt.messages[0].content.text, /rain/);
+
     const search = await client.callTool({
       name: "freesound_search",
       arguments: { query: "rain", pageSize: 5, tags: ["rain"] },
@@ -144,6 +162,11 @@ test("the built server handles the full workflow over stdio", async () => {
     assert.notEqual(details.isError, true);
     assert.equal(details.structuredContent.description, "Rain on a roof");
     assert.equal(details.structuredContent.username, "alice");
+
+    const soundResource = await client.readResource({
+      uri: "freesound://sounds/1",
+    });
+    assert.equal(JSON.parse(soundResource.contents[0].text).name, "Rain");
 
     const similar = await client.callTool({
       name: "freesound_similar",

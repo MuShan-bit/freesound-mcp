@@ -39,6 +39,8 @@ other MCP-compatible host.
 
 - [Overview](#overview)
 - [Tools](#tools)
+- [Resources](#resources)
+- [Prompts](#prompts)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
@@ -60,6 +62,8 @@ other MCP-compatible host.
   similarity spaces, with relevance scores.
 - ⬇️ **Download** preview MP3/OGG files, or the original upload when OAuth2 is
   configured. Files are streamed to disk and safely named.
+- 📎 **Resources and prompts** for license guidance, search syntax, attribution,
+  and layered sound-design workflows.
 - 🛡️ **Resilient** requests with timeouts, exponential backoff, and
   `Retry-After` support.
 
@@ -165,6 +169,27 @@ Notes:
   as uploaded.
 - Files are streamed to a temporary file and atomically renamed, so an
   interrupted download never leaves a partial file under the final name.
+
+## Resources
+
+MCP resources provide reference material and live metadata that clients can
+attach as context.
+
+| URI | Description |
+| --- | --- |
+| `freesound://guides/licensing` | Creative Commons license table, attribution template, and checklist |
+| `freesound://guides/search` | Keyword syntax, filters, sorting, pagination, and follow-up tools |
+| `freesound://sounds/{soundId}` | Detailed JSON metadata for one sound (resource template) |
+
+## Prompts
+
+Prompt templates guide the model through common Freesound workflows.
+
+| Prompt | Arguments | Description |
+| --- | --- | --- |
+| `freesound_search_plan` | `brief`, optional `maxDuration`, `license` | Plan and execute a filtered search |
+| `freesound_license_attribution` | `soundName`, `author`, `license`, optional `sourceUrl` | Generate attribution text and license obligations |
+| `freesound_sound_design_palette` | `scene`, optional `mood`, `maxDuration` | Build a layered ambience/foley/accent palette |
 
 ## Requirements
 
@@ -336,6 +361,8 @@ Project layout:
 - `src/freesound/similar.ts` — similar-sounds endpoint
 - `src/freesound/sounds.ts` — sound details, preview/original downloads
 - `src/freesound/errors.ts` — structured error types
+- `src/resources.ts` — MCP resources and the sound metadata template
+- `src/prompts.ts` — MCP prompt templates
 - `test/` — unit tests, in-memory MCP tests, and a real stdio end-to-end test
 
 ## Contributing

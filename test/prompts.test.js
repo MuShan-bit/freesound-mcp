@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../build/server.js";
+
+async function connect() {
+  const server = createServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "prompt-test", version: "1.0.0" });
+  await client.connect(clientTransport);
+  return { server, client };
+}
+
+test("lists the Freesound prompt templates", async () => {
+  const { server, client } = await connect();
+  try {
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(
+      prompts.map((prompt) => prompt.name).sort(),
+      [
+        "freesound_license_attribution",
+        "freesound_search_plan",
+        "freesound_sound_design_palette",
+      ]
+    );
+
+    const searchPlan = prompts.find((prompt) => prompt.name === "freesound_search_plan");
+    assert.ok(searchPlan.arguments.some((argument) => argument.name === "brief"));
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("renders the search plan with the supplied constraints", async () => {
+  const { server, client } = await connect();
+  try {
+    const result = await client.getPrompt({
+      name: "freesound_search_plan",
+      arguments: {
+        brief: "rain ambience for a night scene",
+        maxDuration: "30",
+        license: "Creative Commons 0",
+      },
+    });
+
+    const text = result.messages[0].content.text;
+    assert.match(text, /rain ambience for a night scene/);
+    assert.match(text, /maximum duration 30 seconds/);
+    assert.match(text, /Creative Commons 0/);
+    assert.match(text, /freesound_search/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("renders the attribution prompt with source information", async () => {
+  const { server, client } = await connect();
+  try {
+    const result = await client.getPrompt({
+      name: "freesound_license_attribution",
+      arguments: {
+        soundName: "Rain",
+        author: "alice",
+        license: "Attribution",
+        sourceUrl: "https://freesound.org/s/42/",
+      },
+    });
+
+    const text = result.messages[0].content.text;
+    assert.match(text, /Rain/);
+    assert.match(text, /alice/);
+    assert.match(text, /Attribution/);
+    assert.match(text, /https:\/\/freesound.org\/s\/42\//);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
