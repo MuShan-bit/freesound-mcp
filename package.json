@@ -1,7 +1,7 @@
 {
   "name": "@mushan_bit/freesound-mcp",
-  "version": "1.2.1",
-  "mcpName": "io.github.mushan-bit/freesound-mcp",
+  "version": "1.2.2",
+  "mcpName": "io.github.MuShan-bit/freesound-mcp",
   "description": "Model Context Protocol (MCP) server for searching and downloading sounds from Freesound.",
   "type": "module",
   "main": "build/index.js",

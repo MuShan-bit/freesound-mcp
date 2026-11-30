@@ -227,7 +227,7 @@ npm run build
 
 - [npm](https://www.npmjs.com/package/@mushan_bit/freesound-mcp)
 - [LobeHub MCP](https://lobehub.com/mcp/mushan-bit-freesound-mcp)
-- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.mushan-bit%2Ffreesound-mcp)
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.MuShan-bit%2Ffreesound-mcp)
 
 ## Configuration
 

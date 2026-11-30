@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.mushan-bit/freesound-mcp",
+  "name": "io.github.MuShan-bit/freesound-mcp",
   "title": "Freesound MCP",
   "description": "Search, inspect, and download Freesound sounds via MCP.",
   "websiteUrl": "https://www.npmjs.com/package/@mushan_bit/freesound-mcp",
@@ -8,12 +8,12 @@
     "url": "https://github.com/MuShan-bit/freesound-mcp",
     "source": "github"
   },
-  "version": "1.2.1",
+  "version": "1.2.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@mushan_bit/freesound-mcp",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "transport": {
         "type": "stdio"
       },
