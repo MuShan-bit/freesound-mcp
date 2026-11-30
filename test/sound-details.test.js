@@ -109,6 +109,52 @@ test("getSound omits optional fields that the API does not return", async () => 
   });
 });
 
+
+test("getSound ignores null and non-numeric optional fields", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async () =>
+      jsonResponse({
+        id: 2,
+        name: null,
+        description: null,
+        tags: null,
+        license: null,
+        username: null,
+        duration: null,
+        type: null,
+        channels: null,
+        samplerate: "44100",
+        filesize: null,
+        bitrate: null,
+        bitdepth: null,
+        created: null,
+        url: null,
+        download: null,
+        previews: null,
+        images: null,
+        num_downloads: null,
+        avg_rating: null,
+        num_ratings: null,
+        num_comments: null,
+        pack: null,
+        gen_ai_preference: null,
+      }),
+  });
+
+  const details = await getSound(2, client);
+  assert.deepEqual(details, {
+    id: 2,
+    name: "",
+    description: "",
+    tags: [],
+    license: "",
+    username: "",
+    duration: 0,
+  });
+});
+
 test("getSound rejects invalid IDs before calling the API", async () => {
   let called = false;
   const client = new FreesoundClient({

@@ -16,6 +16,7 @@ import {
 
 const DEFAULT_DOWNLOAD_DIR = path.join(os.homedir(), ".freesound-mcp", "downloads");
 const MAX_FILENAME_LENGTH = 120;
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 const CONTENT_TYPE_FORMATS = new Map<string, string>([
   ["audio/mpeg", "mp3"],
@@ -68,6 +69,14 @@ function assertSoundId(soundId: number): void {
   }
 }
 
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function stringOrUndefined(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 export async function getRawSound(
   soundId: number,
   client: FreesoundClient = defaultClient,
@@ -85,89 +94,113 @@ export function toSoundDetails(item: RawSound): SoundDetails {
   const images = item.images ?? {};
   const details: SoundDetails = {
     id: item.id,
-    name: item.name ?? "",
-    description: item.description ?? "",
+    name: stringOrUndefined(item.name) ?? "",
+    description: stringOrUndefined(item.description) ?? "",
     tags: Array.isArray(item.tags)
       ? item.tags.filter((tag): tag is string => typeof tag === "string")
       : [],
-    license: item.license ?? "",
-    username: item.username ?? "",
-    duration: item.duration ?? 0,
+    license: stringOrUndefined(item.license) ?? "",
+    username: stringOrUndefined(item.username) ?? "",
+    duration: numberOrUndefined(item.duration) ?? 0,
   };
 
-  if (item.type) {
-    details.type = item.type;
+  const type = stringOrUndefined(item.type);
+  if (type) {
+    details.type = type;
   }
-  if (item.channels !== undefined) {
-    details.channels = item.channels;
+  const channels = numberOrUndefined(item.channels);
+  if (channels !== undefined) {
+    details.channels = channels;
   }
-  if (item.samplerate !== undefined) {
-    details.samplerate = item.samplerate;
+  const samplerate = numberOrUndefined(item.samplerate);
+  if (samplerate !== undefined) {
+    details.samplerate = samplerate;
   }
-  if (item.filesize !== undefined) {
-    details.filesize = item.filesize;
+  const filesize = numberOrUndefined(item.filesize);
+  if (filesize !== undefined) {
+    details.filesize = filesize;
   }
-  if (item.bitrate !== undefined) {
-    details.bitrate = item.bitrate;
+  const bitrate = numberOrUndefined(item.bitrate);
+  if (bitrate !== undefined) {
+    details.bitrate = bitrate;
   }
-  if (item.bitdepth !== undefined) {
-    details.bitdepth = item.bitdepth;
+  const bitdepth = numberOrUndefined(item.bitdepth);
+  if (bitdepth !== undefined) {
+    details.bitdepth = bitdepth;
   }
-  if (item.created) {
-    details.created = item.created;
+  const created = stringOrUndefined(item.created);
+  if (created) {
+    details.created = created;
   }
-  if (item.url) {
-    details.url = item.url;
+  const url = stringOrUndefined(item.url);
+  if (url) {
+    details.url = url;
   }
-  if (item.download) {
-    details.downloadUrl = item.download;
-  }
-
-  if (previews["preview-hq-mp3"]) {
-    details.previewHqMp3 = previews["preview-hq-mp3"];
-  }
-  if (previews["preview-lq-mp3"]) {
-    details.previewLqMp3 = previews["preview-lq-mp3"];
-  }
-  if (previews["preview-hq-ogg"]) {
-    details.previewHqOgg = previews["preview-hq-ogg"];
-  }
-  if (previews["preview-lq-ogg"]) {
-    details.previewLqOgg = previews["preview-lq-ogg"];
+  const download = stringOrUndefined(item.download);
+  if (download) {
+    details.downloadUrl = download;
   }
 
-  const waveform = images.waveform_l ?? images.waveform_m;
+  const previewHqMp3 = stringOrUndefined(previews["preview-hq-mp3"]);
+  if (previewHqMp3) {
+    details.previewHqMp3 = previewHqMp3;
+  }
+  const previewLqMp3 = stringOrUndefined(previews["preview-lq-mp3"]);
+  if (previewLqMp3) {
+    details.previewLqMp3 = previewLqMp3;
+  }
+  const previewHqOgg = stringOrUndefined(previews["preview-hq-ogg"]);
+  if (previewHqOgg) {
+    details.previewHqOgg = previewHqOgg;
+  }
+  const previewLqOgg = stringOrUndefined(previews["preview-lq-ogg"]);
+  if (previewLqOgg) {
+    details.previewLqOgg = previewLqOgg;
+  }
+
+  const waveform =
+    stringOrUndefined(images.waveform_l) ?? stringOrUndefined(images.waveform_m);
   if (waveform) {
     details.waveformUrl = waveform;
   }
-  const spectrogram = images.spectral_l ?? images.spectral_m;
+  const spectrogram =
+    stringOrUndefined(images.spectral_l) ?? stringOrUndefined(images.spectral_m);
   if (spectrogram) {
     details.spectrogramUrl = spectrogram;
   }
 
-  if (item.num_downloads !== undefined) {
-    details.downloads = item.num_downloads;
+  const downloads = numberOrUndefined(item.num_downloads);
+  if (downloads !== undefined) {
+    details.downloads = downloads;
   }
-  if (item.avg_rating !== undefined) {
-    details.rating = item.avg_rating;
+  const rating = numberOrUndefined(item.avg_rating);
+  if (rating !== undefined) {
+    details.rating = rating;
   }
-  if (item.num_ratings !== undefined) {
-    details.numRatings = item.num_ratings;
+  const numRatings = numberOrUndefined(item.num_ratings);
+  if (numRatings !== undefined) {
+    details.numRatings = numRatings;
   }
-  if (item.num_comments !== undefined) {
-    details.numComments = item.num_comments;
+  const numComments = numberOrUndefined(item.num_comments);
+  if (numComments !== undefined) {
+    details.numComments = numComments;
   }
-  if (item.category) {
-    details.category = item.category;
+
+  const category = stringOrUndefined(item.category);
+  if (category) {
+    details.category = category;
   }
-  if (item.subcategory) {
-    details.subcategory = item.subcategory;
+  const subcategory = stringOrUndefined(item.subcategory);
+  if (subcategory) {
+    details.subcategory = subcategory;
   }
-  if (item.pack) {
-    details.pack = item.pack;
+  const pack = stringOrUndefined(item.pack);
+  if (pack) {
+    details.pack = pack;
   }
-  if (item.gen_ai_preference) {
-    details.genAiPreference = item.gen_ai_preference;
+  const genAiPreference = stringOrUndefined(item.gen_ai_preference);
+  if (genAiPreference) {
+    details.genAiPreference = genAiPreference;
   }
 
   return details;
@@ -190,7 +223,10 @@ export async function getSound(
  * Pick the best preview URL for the requested quality, falling back to the
  * other quality (and then to OGG) when a format is unavailable.
  */
-export function pickPreviewUrl(sound: RawSound, quality: AudioQuality): string | undefined {
+export function pickPreviewUrl(
+  sound: RawSound,
+  quality: Exclude<AudioQuality, "original">
+): string | undefined {
   const previews = sound.previews ?? {};
   if (quality === "hq") {
     return (
@@ -247,8 +283,12 @@ export function sanitizeFilename(name: string): string {
     .replace(/[<>:"/\\|?*]/g, "_")
     .trim()
     .replace(/^\.+/, "")
-    .slice(0, MAX_FILENAME_LENGTH);
-  return cleaned || "sound";
+    .slice(0, MAX_FILENAME_LENGTH)
+    .replace(/[. ]+$/g, "");
+  if (!cleaned) {
+    return "sound";
+  }
+  return WINDOWS_RESERVED_NAME.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 function slugify(value: string): string {

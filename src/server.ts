@@ -14,9 +14,9 @@ import { VERSION } from "./version.js";
 
 const SERVER_NAME = "freesound-mcp";
 const SERVER_INSTRUCTIONS =
-  "Search, inspect, and download Creative Commons sounds from Freesound. " +
-  "Always report the license and author returned with each sound, and only " +
-  "download audio when the user asked for it.";
+  "Search, inspect, find similar, and download Creative Commons sounds from " +
+  "Freesound. Always report the license and author returned with each sound, " +
+  "and only download audio when the user asked for it.";
 
 const SOUND_SUMMARY_SCHEMA = z.object({
   id: z.number().describe("Sound ID"),

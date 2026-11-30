@@ -60,6 +60,9 @@ test("sanitizeFilename strips directories and unsafe characters", () => {
   assert.equal(sanitizeFilename("my: sound?.mp3"), "my_ sound_.mp3");
   assert.equal(sanitizeFilename(".."), "sound");
   assert.equal(sanitizeFilename("   "), "sound");
+  assert.equal(sanitizeFilename("name. "), "name");
+  assert.equal(sanitizeFilename("CON"), "_CON");
+  assert.equal(sanitizeFilename("lpt1.wav"), "_lpt1.wav");
   assert.equal(sanitizeFilename("a".repeat(200)).length, 120);
 });
 

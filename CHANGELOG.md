@@ -43,6 +43,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   incorrect or inconsistent.
 - Downloaded files could overwrite arbitrary paths through an unsanitized
   filename; filenames are now sanitized and extensions enforced.
+- Null or non-numeric optional metadata fields could break the sound details
+  output schema; they are now ignored.
+- Windows reserved filenames and trailing dots/spaces are sanitized.
 
 ### Changed
 
