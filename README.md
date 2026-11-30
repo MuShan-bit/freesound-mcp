@@ -21,7 +21,7 @@ Freesound-MCP is designed to simplify the integration of copyright-free sound re
 
 ## Prerequisites
 
-- Node.js (supports CommonJS modules)
+- Node.js 20 or newer
 - npm or yarn package manager
 - A Freesound API key (get one at [Freesound API page](https://freesound.org/docs/api/authentication.html))
 
@@ -29,7 +29,7 @@ Freesound-MCP is designed to simplify the integration of copyright-free sound re
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/freesound-mcp.git
+git clone https://github.com/MuShan-bit/freesound-mcp.git
 cd freesound-mcp
 ```
 
@@ -62,7 +62,7 @@ To configure this MCP server in Claude Desktop:
 4. Add a new server configuration with these details:
    - Name: "Freesound MCP"
    - Command: `node` 
-   - Arguments: `/path/to/freesound-mcp/dist/index.js` (after running `npm run build`)
+   - Arguments: `/path/to/freesound-mcp/build/index.js` (after running `npm run build`)
    - Environment Variables: Ensure `FREESOUND_API_KEY` is available to the process
 5. Save the configuration and restart Claude
 

@@ -1,21 +1,43 @@
 {
   "name": "@mushan_bit/freesound-mcp",
   "version": "1.0.2",
-  "main": "index.js",
+  "description": "Model Context Protocol (MCP) server for searching and downloading sounds from Freesound.",
   "type": "module",
-  "keywords": [
-    "mcp",
-    "freesound"
-  ],
-  "scripts": {
-    "build": "tsc && chmod 755 build/index.js"
+  "main": "build/index.js",
+  "bin": {
+    "freesound-mcp": "build/index.js"
   },
   "files": [
     "build"
   ],
-  "license": "ISC",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc && node scripts/postbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node build/index.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "freesound",
+    "audio",
+    "sound",
+    "ai",
+    "claude"
+  ],
+  "license": "MIT",
   "author": "mushan <mushanfu0@gmail.com>",
-  "description": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MuShan-bit/freesound-mcp.git"
+  },
+  "homepage": "https://github.com/MuShan-bit/freesound-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/MuShan-bit/freesound-mcp/issues"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.3",
     "zod": "^4.3.6"

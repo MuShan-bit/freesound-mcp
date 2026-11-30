@@ -1,7 +1,8 @@
+#!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { searchSounds, downloadSound, downloadOriginalAudio, Sound } from "./tools/freesound.js";
+import { searchSounds, downloadSound } from "./tools/freesound.js";
 
 // Create server instance
 const server = new McpServer({
@@ -28,7 +29,7 @@ server.registerTool('freesound_search', {
             })
         )
     }
-}, async (args, extra) => {
+}, async (args) => {
     const sounds = await searchSounds(args);
     const structuredContent = {
         results: sounds
@@ -55,7 +56,7 @@ server.registerTool('freesound_download', {
     outputSchema: {
         filePath: z.string().describe("Path where the file was downloaded"),
     }
-}, async (args, extra) => {
+}, async (args) => {
     const { soundId, quality = 'lq', downloadDir } = args;
     const filePath = await downloadSound(soundId, quality, downloadDir);
     return {
