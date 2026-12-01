@@ -122,7 +122,9 @@ test("the built server handles the full workflow over stdio", async () => {
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
       [
+        "freesound_batch_download",
         "freesound_download",
+        "freesound_generate_credits",
         "freesound_get_analysis",
         "freesound_get_pack",
         "freesound_get_sound",

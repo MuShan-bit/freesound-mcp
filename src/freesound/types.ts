@@ -2,6 +2,14 @@ export const AUDIO_QUALITIES = ["hq", "lq", "original"] as const;
 
 export type AudioQuality = (typeof AUDIO_QUALITIES)[number];
 
+export const PREVIEW_FORMATS = ["mp3", "ogg"] as const;
+
+export type PreviewFormat = (typeof PREVIEW_FORMATS)[number];
+
+export const CONFLICT_STRATEGIES = ["overwrite", "skip", "rename"] as const;
+
+export type ConflictStrategy = (typeof CONFLICT_STRATEGIES)[number];
+
 export const SORT_OPTIONS = [
   "score",
   "duration_desc",
@@ -318,8 +326,11 @@ export interface SimilarSoundsInput {
 export interface DownloadSoundInput {
   soundId: number;
   quality?: AudioQuality;
+  previewFormat?: PreviewFormat;
   downloadDir?: string;
   filename?: string;
+  conflictStrategy?: ConflictStrategy;
+  writeAttribution?: boolean;
 }
 
 export interface DownloadResult {
@@ -332,4 +343,62 @@ export interface DownloadResult {
   duration: number;
   license: string;
   sourceUrl: string;
+  username?: string;
+  pageUrl?: string;
+  skipped?: boolean;
+  creditsPath?: string;
+  manifestPath?: string;
+}
+
+export interface BatchDownloadInput {
+  soundIds: number[];
+  quality?: AudioQuality;
+  previewFormat?: PreviewFormat;
+  downloadDir?: string;
+  conflictStrategy?: ConflictStrategy;
+  concurrency?: number;
+  writeAttribution?: boolean;
+}
+
+export interface BatchDownloadErrorItem {
+  soundId: number;
+  error: string;
+}
+
+export interface BatchDownloadResult {
+  downloadDir: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  results: DownloadResult[];
+  errors: BatchDownloadErrorItem[];
+  creditsPath?: string;
+  manifestPath?: string;
+}
+
+export interface AttributionEntry {
+  soundId: number;
+  name: string;
+  username: string;
+  license: string;
+  url: string;
+  fileName?: string;
+  quality?: AudioQuality;
+  format?: string;
+  downloadedAt?: string;
+}
+
+export interface GenerateCreditsInput {
+  soundIds?: number[];
+  downloadDir?: string;
+  writeFiles?: boolean;
+}
+
+export interface GenerateCreditsResult {
+  entries: AttributionEntry[];
+  markdown: string;
+  hasNonCommercial: boolean;
+  creditsPath?: string;
+  manifestPath?: string;
 }

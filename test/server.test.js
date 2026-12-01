@@ -32,7 +32,9 @@ test("exposes both tools and reports the package version", async () => {
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
       [
+        "freesound_batch_download",
         "freesound_download",
+        "freesound_generate_credits",
         "freesound_get_analysis",
         "freesound_get_pack",
         "freesound_get_sound",
@@ -438,6 +440,70 @@ test("freesound_get_pack, freesound_get_analysis, and freesound_get_user return 
   } finally {
     await client.close();
     await server.close();
+    restoreKey();
+  }
+});
+
+test("freesound_batch_download and freesound_generate_credits write audio and CREDITS.md", async () => {
+  const restoreKey = withApiKey();
+  const directory = createTempDir();
+  const audio = new Uint8Array([4, 3, 2, 1]);
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/31/") {
+          return jsonResponse({
+            id: 31,
+            name: "Chime",
+            username: "dana",
+            license: "Attribution NonCommercial",
+            url: "https://freesound.org/s/31/",
+            duration: 1.2,
+            previews: { "preview-hq-ogg": "https://cdn.example/31-hq.ogg" },
+          });
+        }
+        if (url === "https://cdn.example/31-hq.ogg") {
+          return new Response(audio, {
+            status: 200,
+            headers: { "content-type": "audio/ogg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      },
+      async () => {
+        const batch = await client.callTool({
+          name: "freesound_batch_download",
+          arguments: {
+            soundIds: [31],
+            quality: "hq",
+            previewFormat: "ogg",
+            downloadDir: directory,
+          },
+        });
+        assert.notEqual(batch.isError, true);
+        assert.equal(batch.structuredContent.succeeded, 1);
+        assert.equal(batch.structuredContent.results[0].format, "ogg");
+        assert.equal(
+          batch.structuredContent.creditsPath,
+          join(directory, "CREDITS.md")
+        );
+
+        const credits = await client.callTool({
+          name: "freesound_generate_credits",
+          arguments: { downloadDir: directory, writeFiles: false },
+        });
+        assert.notEqual(credits.isError, true);
+        assert.equal(credits.structuredContent.hasNonCommercial, true);
+        assert.match(credits.structuredContent.markdown, /Chime/);
+        assert.match(credits.structuredContent.markdown, /Commercial use notice/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    removeTempDir(directory);
     restoreKey();
   }
 });

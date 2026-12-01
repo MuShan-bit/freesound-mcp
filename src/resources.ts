@@ -62,8 +62,10 @@ const SEARCH_GUIDE = `# Freesound search guide
 - \`freesound_get_pack\`: inspect a sound pack and list sounds inside it.
 - \`freesound_get_user\`: inspect a creator's profile and curated packs.
 - \`freesound_similar\`: acoustically/semantically related sounds.
-- \`freesound_download\`: preview MP3/OGG (\`hq\`/\`lq\`) or the original upload
-  (\`original\`, requires \`FREESOUND_OAUTH_TOKEN\`).
+- \`freesound_download\`: preview MP3/OGG (\`hq\`/\`lq\`, \`previewFormat: "mp3" | "ogg"\`) or the original upload
+  (\`original\`, requires \`FREESOUND_OAUTH_TOKEN\`), with optional \`conflictStrategy\` and \`writeAttribution\`.
+- \`freesound_batch_download\`: download up to 25 sounds concurrently and auto-generate \`CREDITS.md\`.
+- \`freesound_generate_credits\`: generate or refresh \`CREDITS.md\` and \`freesound-manifest.json\`.
 `;
 
 function parseNumericId(uri: URL, resourceKind: "sound" | "pack"): number {

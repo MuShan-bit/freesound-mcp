@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { FreesoundClient } from "../build/freesound/client.js";
 import {
+  batchDownloadSounds,
   buildDownloadFilename,
   downloadSound,
   pickPreviewUrl,
@@ -42,7 +43,7 @@ function makeClient(sound, extraFetch) {
   });
 }
 
-test("pickPreviewUrl prefers the requested quality and falls back", () => {
+test("pickPreviewUrl prefers the requested quality and format and falls back", () => {
   const sound = {
     id: 1,
     previews: {
@@ -52,6 +53,8 @@ test("pickPreviewUrl prefers the requested quality and falls back", () => {
   };
   assert.equal(pickPreviewUrl(sound, "hq"), "https://cdn.example/lq.mp3");
   assert.equal(pickPreviewUrl(sound, "lq"), "https://cdn.example/lq.mp3");
+  assert.equal(pickPreviewUrl(sound, "hq", "ogg"), "https://cdn.example/hq.ogg");
+  assert.equal(pickPreviewUrl(sound, "lq", "ogg"), "https://cdn.example/hq.ogg");
   assert.equal(pickPreviewUrl({ id: 2 }, "hq"), undefined);
 });
 
@@ -308,6 +311,138 @@ test("downloadSound surfaces HTTP failures from the CDN", async () => {
         return true;
       }
     );
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("downloadSound supports previewFormat ogg, conflictStrategy skip/rename, and writeAttribution", async () => {
+  const directory = createTempDir();
+  try {
+    let cdnHits = 0;
+    const client = makeClient(
+      {
+        id: 55,
+        name: "Forest",
+        username: "alice",
+        url: "https://freesound.org/s/55/",
+        license: "Attribution",
+        duration: 4.5,
+        previews: {
+          "preview-hq-mp3": "https://cdn.example/55-hq.mp3",
+          "preview-hq-ogg": "https://cdn.example/55-hq.ogg",
+        },
+      },
+      async (url) => {
+        if (url === "https://cdn.example/55-hq.ogg") {
+          cdnHits += 1;
+          return new Response(AUDIO, {
+            status: 200,
+            headers: { "content-type": "audio/ogg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      }
+    );
+
+    const first = await downloadSound(
+      {
+        soundId: 55,
+        quality: "hq",
+        previewFormat: "ogg",
+        downloadDir: directory,
+        writeAttribution: true,
+      },
+      client
+    );
+    assert.equal(first.format, "ogg");
+    assert.equal(first.filePath, join(directory, "55_forest_preview-hq.ogg"));
+    assert.equal(first.username, "alice");
+    assert.equal(first.creditsPath, join(directory, "CREDITS.md"));
+    assert.equal(first.manifestPath, join(directory, "freesound-manifest.json"));
+    assert.equal(cdnHits, 1);
+
+    const skipped = await downloadSound(
+      {
+        soundId: 55,
+        quality: "hq",
+        previewFormat: "ogg",
+        downloadDir: directory,
+        conflictStrategy: "skip",
+      },
+      client
+    );
+    assert.equal(skipped.skipped, true);
+    assert.equal(skipped.filePath, first.filePath);
+    assert.equal(cdnHits, 1);
+
+    const renamed = await downloadSound(
+      {
+        soundId: 55,
+        quality: "hq",
+        previewFormat: "ogg",
+        downloadDir: directory,
+        conflictStrategy: "rename",
+      },
+      client
+    );
+    assert.equal(renamed.filePath, join(directory, "55_forest_preview-hq-2.ogg"));
+    assert.equal(cdnHits, 2);
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("batchDownloadSounds isolates failures, deduplicates IDs, and writes CREDITS.md", async () => {
+  const directory = createTempDir();
+  try {
+    const client = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      maxRetries: 0,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/1/") {
+          return jsonResponse({
+            id: 1,
+            name: "Kick",
+            username: "drummer",
+            license: "Creative Commons 0",
+            url: "https://freesound.org/s/1/",
+            previews: { "preview-hq-mp3": "https://cdn.example/1.mp3" },
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/2/") {
+          return jsonResponse({ detail: "Not found" }, { status: 404 });
+        }
+        if (url === "https://cdn.example/1.mp3") {
+          return bytesResponse(AUDIO);
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const batch = await batchDownloadSounds(
+      {
+        soundIds: [1, 2, 1],
+        quality: "hq",
+        downloadDir: directory,
+        concurrency: 2,
+      },
+      client
+    );
+
+    assert.equal(batch.total, 2);
+    assert.equal(batch.succeeded, 1);
+    assert.equal(batch.failed, 1);
+    assert.equal(batch.skipped, 0);
+    assert.equal(batch.results[0].soundId, 1);
+    assert.equal(batch.errors[0].soundId, 2);
+    assert.match(batch.errors[0].error, /404/);
+    assert.equal(batch.creditsPath, join(directory, "CREDITS.md"));
+    const credits = readFileSync(batch.creditsPath, "utf8");
+    assert.match(credits, /Kick/);
+    assert.match(credits, /drummer/);
   } finally {
     removeTempDir(directory);
   }

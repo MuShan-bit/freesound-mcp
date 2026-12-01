@@ -5,10 +5,17 @@ import { getSoundAnalysis } from "./freesound/analysis.js";
 import { getPack } from "./freesound/packs.js";
 import { searchSounds } from "./freesound/search.js";
 import { getSimilarSounds } from "./freesound/similar.js";
-import { downloadSound, getSound } from "./freesound/sounds.js";
+import {
+  batchDownloadSounds,
+  downloadSound,
+  generateCredits,
+  getSound,
+} from "./freesound/sounds.js";
 import { getUser } from "./freesound/users.js";
 import {
   AUDIO_QUALITIES,
+  CONFLICT_STRATEGIES,
+  PREVIEW_FORMATS,
   SIMILARITY_SPACES,
   SORT_OPTIONS,
   SOUND_TYPES,
@@ -184,6 +191,44 @@ const USER_PROFILE_SHAPE = {
     "Paginated list of packs created by this user"
   ),
 };
+
+const DOWNLOAD_RESULT_SHAPE = {
+  filePath: z.string().describe("Absolute path of the saved file"),
+  soundId: z.number().describe("Freesound sound ID"),
+  name: z.string().describe("Sound name"),
+  quality: z.enum(AUDIO_QUALITIES).describe("Downloaded quality"),
+  format: z.string().describe("File extension without the dot"),
+  bytes: z.number().describe("Size of the saved file in bytes"),
+  duration: z.number().describe("Sound duration in seconds"),
+  license: z.string().describe("License name"),
+  sourceUrl: z.string().describe("URL the audio was downloaded from"),
+  username: z.string().optional().describe("Uploader username"),
+  pageUrl: z.string().optional().describe("Freesound web page URL"),
+  skipped: z
+    .boolean()
+    .optional()
+    .describe("True when conflictStrategy='skip' reused an existing local file"),
+  creditsPath: z
+    .string()
+    .optional()
+    .describe("Path to CREDITS.md when writeAttribution is enabled"),
+  manifestPath: z
+    .string()
+    .optional()
+    .describe("Path to freesound-manifest.json when writeAttribution is enabled"),
+};
+
+const ATTRIBUTION_ENTRY_SCHEMA = z.object({
+  soundId: z.number().describe("Freesound sound ID"),
+  name: z.string().describe("Sound name"),
+  username: z.string().describe("Uploader username"),
+  license: z.string().describe("Creative Commons license name"),
+  url: z.string().describe("Freesound sound page URL"),
+  fileName: z.string().optional().describe("Downloaded local filename"),
+  quality: z.enum(AUDIO_QUALITIES).optional().describe("Downloaded quality"),
+  format: z.string().optional().describe("Audio file format"),
+  downloadedAt: z.string().optional().describe("ISO timestamp when recorded"),
+});
 
 function errorResult(error: unknown): CallToolResult {
   const message = error instanceof Error ? error.message : String(error);
@@ -437,6 +482,11 @@ export function createServer(): McpServer {
           )
           .optional()
           .default("lq"),
+        previewFormat: z
+          .enum(PREVIEW_FORMATS)
+          .optional()
+          .default("mp3")
+          .describe("Preferred preview format: 'mp3' (default) or 'ogg'"),
         filename: z
           .string()
           .describe(
@@ -449,18 +499,22 @@ export function createServer(): McpServer {
             "Custom download directory, defaults to FREESOUND_DOWNLOAD_DIR or ~/.freesound-mcp/downloads"
           )
           .optional(),
+        conflictStrategy: z
+          .enum(CONFLICT_STRATEGIES)
+          .optional()
+          .default("overwrite")
+          .describe(
+            "How to handle an existing file: 'overwrite' (default), 'skip', or 'rename'"
+          ),
+        writeAttribution: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe(
+            "Update CREDITS.md and freesound-manifest.json in downloadDir after saving (default false)"
+          ),
       },
-      outputSchema: {
-        filePath: z.string().describe("Absolute path of the saved file"),
-        soundId: z.number().describe("Freesound sound ID"),
-        name: z.string().describe("Sound name"),
-        quality: z.enum(AUDIO_QUALITIES).describe("Downloaded quality"),
-        format: z.string().describe("File extension without the dot"),
-        bytes: z.number().describe("Size of the saved file in bytes"),
-        duration: z.number().describe("Sound duration in seconds"),
-        license: z.string().describe("License name"),
-        sourceUrl: z.string().describe("URL the audio was downloaded from"),
-      },
+      outputSchema: DOWNLOAD_RESULT_SHAPE,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args): Promise<CallToolResult> => {
@@ -468,9 +522,149 @@ export function createServer(): McpServer {
         const result = await downloadSound({
           soundId: args.soundId,
           quality: args.quality,
+          previewFormat: args.previewFormat,
           filename: args.filename,
           downloadDir: args.downloadDir,
+          conflictStrategy: args.conflictStrategy,
+          writeAttribution: args.writeAttribution,
         });
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_batch_download",
+    {
+      title: "Freesound Batch Download",
+      description:
+        "Download multiple Freesound sounds (up to 25 per call) with bounded concurrency " +
+        "and per-item error isolation. Automatically generates CREDITS.md and " +
+        "freesound-manifest.json in the download directory by default.",
+      inputSchema: {
+        soundIds: z
+          .array(z.number().int().positive())
+          .min(1)
+          .max(25)
+          .describe("List of Freesound sound IDs to download (duplicates are ignored)"),
+        quality: z
+          .enum(AUDIO_QUALITIES)
+          .optional()
+          .default("lq")
+          .describe(
+            "'hq' or 'lq' for previews, or 'original' for uploaded files (requires FREESOUND_OAUTH_TOKEN)"
+          ),
+        previewFormat: z
+          .enum(PREVIEW_FORMATS)
+          .optional()
+          .default("mp3")
+          .describe("Preferred preview format: 'mp3' (default) or 'ogg'"),
+        downloadDir: z
+          .string()
+          .optional()
+          .describe(
+            "Target directory, defaults to FREESOUND_DOWNLOAD_DIR or ~/.freesound-mcp/downloads"
+          ),
+        conflictStrategy: z
+          .enum(CONFLICT_STRATEGIES)
+          .optional()
+          .default("overwrite")
+          .describe(
+            "How to handle existing files: 'overwrite' (default), 'skip', or 'rename'"
+          ),
+        concurrency: z
+          .number()
+          .int()
+          .min(1)
+          .max(5)
+          .optional()
+          .default(3)
+          .describe("Maximum concurrent downloads, 1-5 (default 3)"),
+        writeAttribution: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe(
+            "Generate/update CREDITS.md and freesound-manifest.json in downloadDir (default true)"
+          ),
+      },
+      outputSchema: {
+        downloadDir: z.string().describe("Resolved target download directory"),
+        total: z.number().describe("Total unique sound IDs requested"),
+        succeeded: z.number().describe("Number of sounds downloaded or skipped cleanly"),
+        failed: z.number().describe("Number of sounds that failed to download"),
+        skipped: z.number().describe("Number of existing files skipped"),
+        results: z.array(z.object(DOWNLOAD_RESULT_SHAPE)),
+        errors: z.array(
+          z.object({
+            soundId: z.number().describe("Sound ID that failed"),
+            error: z.string().describe("Error description"),
+          })
+        ),
+        creditsPath: z.string().optional().describe("Path to generated CREDITS.md"),
+        manifestPath: z
+          .string()
+          .optional()
+          .describe("Path to generated freesound-manifest.json"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await batchDownloadSounds(args);
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_generate_credits",
+    {
+      title: "Freesound Generate Credits",
+      description:
+        "Generate Creative Commons attribution markdown (CREDITS.md) and a structured " +
+        "manifest (freesound-manifest.json) from a list of sound IDs and/or an existing " +
+        "download directory, flagging any NonCommercial licenses.",
+      inputSchema: {
+        soundIds: z
+          .array(z.number().int().positive())
+          .max(25)
+          .optional()
+          .describe("Optional Freesound sound IDs to look up and include in credits"),
+        downloadDir: z
+          .string()
+          .optional()
+          .describe(
+            "Directory containing freesound-manifest.json and/or where CREDITS.md should be written"
+          ),
+        writeFiles: z
+          .boolean()
+          .optional()
+          .describe(
+            "Write CREDITS.md and freesound-manifest.json to disk (defaults to true when downloadDir is supplied)"
+          ),
+      },
+      outputSchema: {
+        entries: z.array(ATTRIBUTION_ENTRY_SCHEMA),
+        markdown: z.string().describe("Rendered CREDITS.md markdown"),
+        hasNonCommercial: z
+          .boolean()
+          .describe("True if any sound uses an Attribution NonCommercial license"),
+        creditsPath: z.string().optional().describe("Path to written CREDITS.md"),
+        manifestPath: z
+          .string()
+          .optional()
+          .describe("Path to written freesound-manifest.json"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await generateCredits(args);
         return jsonResult(result);
       } catch (error) {
         return errorResult(error);

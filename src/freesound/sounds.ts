@@ -4,13 +4,29 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { defaultClient, type FreesoundClient } from "./client.js";
+import {
+  isNonCommercialLicense,
+  readAttributionManifest,
+  recordAttribution,
+  renderCreditsMarkdown,
+} from "./credits.js";
 import { FreesoundError } from "./errors.js";
 import { parsePackIdFromUrl } from "./packs.js";
 import {
   AUDIO_QUALITIES,
+  CONFLICT_STRATEGIES,
+  PREVIEW_FORMATS,
+  type AttributionEntry,
   type AudioQuality,
+  type BatchDownloadErrorItem,
+  type BatchDownloadInput,
+  type BatchDownloadResult,
+  type ConflictStrategy,
   type DownloadResult,
   type DownloadSoundInput,
+  type GenerateCreditsInput,
+  type GenerateCreditsResult,
+  type PreviewFormat,
   type RawSound,
   type SoundDetails,
 } from "./types.js";
@@ -225,14 +241,31 @@ export async function getSound(
 }
 
 /**
- * Pick the best preview URL for the requested quality, falling back to the
- * other quality (and then to OGG) when a format is unavailable.
+ * Pick the best preview URL for the requested quality and preferred format,
+ * falling back to the other quality and format when unavailable.
  */
 export function pickPreviewUrl(
   sound: RawSound,
-  quality: Exclude<AudioQuality, "original">
+  quality: Exclude<AudioQuality, "original">,
+  preferredFormat: PreviewFormat = "mp3"
 ): string | undefined {
   const previews = sound.previews ?? {};
+  if (preferredFormat === "ogg") {
+    if (quality === "hq") {
+      return (
+        previews["preview-hq-ogg"] ??
+        previews["preview-lq-ogg"] ??
+        previews["preview-hq-mp3"] ??
+        previews["preview-lq-mp3"]
+      );
+    }
+    return (
+      previews["preview-lq-ogg"] ??
+      previews["preview-hq-ogg"] ??
+      previews["preview-lq-mp3"] ??
+      previews["preview-hq-mp3"]
+    );
+  }
   if (quality === "hq") {
     return (
       previews["preview-hq-mp3"] ??
@@ -343,6 +376,49 @@ export function resolveDownloadDir(downloadDir?: string): string {
   return path.resolve(expandHome(configured.trim() || DEFAULT_DOWNLOAD_DIR));
 }
 
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.promises.access(filePath, fs.constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveUniquePath(filePath: string): Promise<string> {
+  if (!(await fileExists(filePath))) {
+    return filePath;
+  }
+  const parsed = path.parse(filePath);
+  for (let index = 2; index <= 9999; index += 1) {
+    const candidate = path.join(parsed.dir, `${parsed.name}-${index}${parsed.ext}`);
+    if (!(await fileExists(candidate))) {
+      return candidate;
+    }
+  }
+  throw new FreesoundError(
+    `Could not find an available filename for ${parsed.base} in ${parsed.dir}.`,
+    { code: "DOWNLOAD_FAILED" }
+  );
+}
+
+function buildAttributionEntry(
+  sound: RawSound,
+  result: DownloadResult
+): AttributionEntry {
+  return {
+    soundId: result.soundId,
+    name: result.name,
+    username: stringOrUndefined(sound.username) ?? "",
+    license: result.license,
+    url: stringOrUndefined(sound.url) ?? `https://freesound.org/s/${result.soundId}/`,
+    fileName: path.basename(result.filePath),
+    quality: result.quality,
+    format: result.format,
+    downloadedAt: new Date().toISOString(),
+  };
+}
+
 export async function downloadSound(
   input: DownloadSoundInput,
   client: FreesoundClient = defaultClient
@@ -355,6 +431,22 @@ export async function downloadSound(
     );
   }
 
+  const previewFormat: PreviewFormat = input.previewFormat ?? "mp3";
+  if (!(PREVIEW_FORMATS as readonly string[]).includes(previewFormat)) {
+    throw new FreesoundError(
+      `previewFormat must be one of: ${PREVIEW_FORMATS.join(", ")}.`,
+      { code: "INVALID_INPUT" }
+    );
+  }
+
+  const conflictStrategy: ConflictStrategy = input.conflictStrategy ?? "overwrite";
+  if (!(CONFLICT_STRATEGIES as readonly string[]).includes(conflictStrategy)) {
+    throw new FreesoundError(
+      `conflictStrategy must be one of: ${CONFLICT_STRATEGIES.join(", ")}.`,
+      { code: "INVALID_INPUT" }
+    );
+  }
+
   const sound = await getRawSound(input.soundId, client, DETAIL_FIELDS);
   if (!sound || typeof sound.id !== "number") {
     throw new FreesoundError("Freesound returned an unexpected sound response.", {
@@ -362,20 +454,17 @@ export async function downloadSound(
     });
   }
 
+  const directory = resolveDownloadDir(input.downloadDir);
+
   let sourceUrl: string;
-  let response: Response;
-  let format: string;
+  let format: string | undefined;
 
   if (quality === "original") {
     sourceUrl =
       sound.download ?? `${client.baseUrl}/sounds/${input.soundId}/download/`;
-    response = await client.fetch(sourceUrl, { auth: "oauth" });
-    format =
-      normalizeFormat(sound.type) ??
-      formatFromContentType(response.headers.get("content-type")) ??
-      "bin";
+    format = normalizeFormat(sound.type);
   } else {
-    const previewUrl = pickPreviewUrl(sound, quality);
+    const previewUrl = pickPreviewUrl(sound, quality, previewFormat);
     if (!previewUrl) {
       throw new FreesoundError(
         `Sound ${input.soundId} does not expose a downloadable preview.`,
@@ -383,12 +472,62 @@ export async function downloadSound(
       );
     }
     sourceUrl = previewUrl;
-    response = await client.fetch(previewUrl, { auth: "none" });
-    format = extensionFromUrl(response.url || previewUrl, "mp3");
+    format = extensionFromUrl(previewUrl, previewFormat);
   }
 
-  const directory = resolveDownloadDir(input.downloadDir);
-  await fs.promises.mkdir(directory, { recursive: true });
+  if (conflictStrategy === "skip" && format) {
+    const existingName = buildDownloadFilename({
+      soundId: input.soundId,
+      name: sound.name ?? "",
+      quality,
+      format,
+      filename: input.filename,
+    });
+    const existingPath = path.join(directory, existingName);
+    if (await fileExists(existingPath)) {
+      const stats = await fs.promises.stat(existingPath);
+      const skippedResult: DownloadResult = {
+        filePath: existingPath,
+        soundId: input.soundId,
+        name: sound.name ?? "",
+        quality,
+        format,
+        bytes: stats.size,
+        duration: sound.duration ?? 0,
+        license: sound.license ?? "",
+        sourceUrl,
+        skipped: true,
+      };
+      const username = stringOrUndefined(sound.username);
+      if (username) {
+        skippedResult.username = username;
+      }
+      const pageUrl = stringOrUndefined(sound.url);
+      if (pageUrl) {
+        skippedResult.pageUrl = pageUrl;
+      }
+      if (input.writeAttribution) {
+        const attribution = await recordAttribution(directory, [
+          buildAttributionEntry(sound, skippedResult),
+        ]);
+        skippedResult.creditsPath = attribution.creditsPath;
+        skippedResult.manifestPath = attribution.manifestPath;
+      }
+      return skippedResult;
+    }
+  }
+
+  let response: Response;
+  if (quality === "original") {
+    response = await client.fetch(sourceUrl, { auth: "oauth" });
+    format =
+      format ??
+      formatFromContentType(response.headers.get("content-type")) ??
+      "bin";
+  } else {
+    response = await client.fetch(sourceUrl, { auth: "none" });
+    format = extensionFromUrl(response.url || sourceUrl, format ?? "mp3");
+  }
 
   const filename = buildDownloadFilename({
     soundId: input.soundId,
@@ -397,10 +536,53 @@ export async function downloadSound(
     format,
     filename: input.filename,
   });
-  const filePath = path.join(directory, filename);
+  let filePath = path.join(directory, filename);
+
+  if (conflictStrategy === "skip" && (await fileExists(filePath))) {
+    if (response.body) {
+      await response.body.cancel().catch(() => undefined);
+    }
+    const stats = await fs.promises.stat(filePath);
+    const skippedResult: DownloadResult = {
+      filePath,
+      soundId: input.soundId,
+      name: sound.name ?? "",
+      quality,
+      format,
+      bytes: stats.size,
+      duration: sound.duration ?? 0,
+      license: sound.license ?? "",
+      sourceUrl,
+      skipped: true,
+    };
+    const username = stringOrUndefined(sound.username);
+    if (username) {
+      skippedResult.username = username;
+    }
+    const pageUrl = stringOrUndefined(sound.url);
+    if (pageUrl) {
+      skippedResult.pageUrl = pageUrl;
+    }
+    if (input.writeAttribution) {
+      const attribution = await recordAttribution(directory, [
+        buildAttributionEntry(sound, skippedResult),
+      ]);
+      skippedResult.creditsPath = attribution.creditsPath;
+      skippedResult.manifestPath = attribution.manifestPath;
+    }
+    return skippedResult;
+  }
+
+  if (conflictStrategy === "rename") {
+    filePath = await resolveUniquePath(filePath);
+  }
+
+  await fs.promises.mkdir(directory, { recursive: true });
+
+  const finalFilename = path.basename(filePath);
   const tempPath = path.join(
     directory,
-    `.${filename}.${process.pid}-${Date.now()}.part`
+    `.${finalFilename}.${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.part`
   );
 
   if (!response.body) {
@@ -426,7 +608,7 @@ export async function downloadSound(
   }
 
   const stats = await fs.promises.stat(filePath);
-  return {
+  const result: DownloadResult = {
     filePath,
     soundId: input.soundId,
     name: sound.name ?? "",
@@ -436,5 +618,225 @@ export async function downloadSound(
     duration: sound.duration ?? 0,
     license: sound.license ?? "",
     sourceUrl,
+  };
+
+  const username = stringOrUndefined(sound.username);
+  if (username) {
+    result.username = username;
+  }
+  const pageUrl = stringOrUndefined(sound.url);
+  if (pageUrl) {
+    result.pageUrl = pageUrl;
+  }
+
+  if (input.writeAttribution) {
+    const attribution = await recordAttribution(directory, [
+      buildAttributionEntry(sound, result),
+    ]);
+    result.creditsPath = attribution.creditsPath;
+    result.manifestPath = attribution.manifestPath;
+  }
+
+  return result;
+}
+
+const MAX_BATCH_SIZE = 25;
+const MAX_BATCH_CONCURRENCY = 5;
+const DEFAULT_BATCH_CONCURRENCY = 3;
+
+export async function batchDownloadSounds(
+  input: BatchDownloadInput,
+  client: FreesoundClient = defaultClient
+): Promise<BatchDownloadResult> {
+  if (!Array.isArray(input.soundIds) || input.soundIds.length === 0) {
+    throw new FreesoundError("soundIds must contain at least one sound ID.", {
+      code: "INVALID_INPUT",
+    });
+  }
+
+  const uniqueIds: number[] = [];
+  const seen = new Set<number>();
+  for (const id of input.soundIds) {
+    assertSoundId(id);
+    if (!seen.has(id)) {
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+  }
+
+  if (uniqueIds.length > MAX_BATCH_SIZE) {
+    throw new FreesoundError(
+      `soundIds must contain at most ${MAX_BATCH_SIZE} unique sound IDs per batch.`,
+      { code: "INVALID_INPUT" }
+    );
+  }
+
+  const concurrency = input.concurrency ?? DEFAULT_BATCH_CONCURRENCY;
+  if (
+    !Number.isInteger(concurrency) ||
+    concurrency < 1 ||
+    concurrency > MAX_BATCH_CONCURRENCY
+  ) {
+    throw new FreesoundError(
+      `concurrency must be an integer between 1 and ${MAX_BATCH_CONCURRENCY}.`,
+      { code: "INVALID_INPUT" }
+    );
+  }
+
+  const directory = resolveDownloadDir(input.downloadDir);
+  const outcomes: Array<
+    | { ok: true; result: DownloadResult }
+    | { ok: false; error: BatchDownloadErrorItem }
+  > = new Array(uniqueIds.length);
+
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, uniqueIds.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    for (;;) {
+      const current = nextIndex;
+      if (current >= uniqueIds.length) {
+        return;
+      }
+      nextIndex += 1;
+      const soundId = uniqueIds[current]!;
+      try {
+        const result = await downloadSound(
+          {
+            soundId,
+            quality: input.quality,
+            previewFormat: input.previewFormat,
+            downloadDir: directory,
+            conflictStrategy: input.conflictStrategy,
+            writeAttribution: false,
+          },
+          client
+        );
+        outcomes[current] = { ok: true, result };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outcomes[current] = {
+          ok: false,
+          error: { soundId, error: message },
+        };
+      }
+    }
+  });
+
+  await Promise.all(workers);
+
+  const results: DownloadResult[] = [];
+  const errors: BatchDownloadErrorItem[] = [];
+  let skipped = 0;
+
+  for (const outcome of outcomes) {
+    if (outcome.ok) {
+      results.push(outcome.result);
+      if (outcome.result.skipped) {
+        skipped += 1;
+      }
+    } else {
+      errors.push(outcome.error);
+    }
+  }
+
+  const batchResult: BatchDownloadResult = {
+    downloadDir: directory,
+    total: uniqueIds.length,
+    succeeded: results.length,
+    failed: errors.length,
+    skipped,
+    results,
+    errors,
+  };
+
+  const writeAttribution = input.writeAttribution ?? true;
+  if (writeAttribution && results.length > 0) {
+    const entries: AttributionEntry[] = results.map((item) => ({
+      soundId: item.soundId,
+      name: item.name,
+      username: item.username ?? "",
+      license: item.license,
+      url: item.pageUrl ?? `https://freesound.org/s/${item.soundId}/`,
+      fileName: path.basename(item.filePath),
+      quality: item.quality,
+      format: item.format,
+      downloadedAt: new Date().toISOString(),
+    }));
+    const attribution = await recordAttribution(directory, entries);
+    batchResult.creditsPath = attribution.creditsPath;
+    batchResult.manifestPath = attribution.manifestPath;
+  }
+
+  return batchResult;
+}
+
+export async function generateCredits(
+  input: GenerateCreditsInput,
+  client: FreesoundClient = defaultClient
+): Promise<GenerateCreditsResult> {
+  const hasSoundIds = Array.isArray(input.soundIds) && input.soundIds.length > 0;
+  const directory = input.downloadDir ? resolveDownloadDir(input.downloadDir) : undefined;
+
+  if (!hasSoundIds && !directory) {
+    throw new FreesoundError(
+      "Provide soundIds, downloadDir, or both to generate attribution credits.",
+      { code: "INVALID_INPUT" }
+    );
+  }
+
+  const fetchedEntries: AttributionEntry[] = [];
+  if (hasSoundIds) {
+    const uniqueIds: number[] = [];
+    const seen = new Set<number>();
+    for (const id of input.soundIds!) {
+      assertSoundId(id);
+      if (!seen.has(id)) {
+        seen.add(id);
+        uniqueIds.push(id);
+      }
+    }
+    if (uniqueIds.length > MAX_BATCH_SIZE) {
+      throw new FreesoundError(
+        `soundIds must contain at most ${MAX_BATCH_SIZE} unique sound IDs.`,
+        { code: "INVALID_INPUT" }
+      );
+    }
+    for (const id of uniqueIds) {
+      const details = await getSound(id, client);
+      fetchedEntries.push({
+        soundId: details.id,
+        name: details.name,
+        username: details.username,
+        license: details.license,
+        url: details.url ?? `https://freesound.org/s/${details.id}/`,
+      });
+    }
+  }
+
+  const shouldWrite = input.writeFiles ?? Boolean(directory);
+
+  if (shouldWrite) {
+    const targetDir = directory ?? resolveDownloadDir();
+    const recorded = await recordAttribution(targetDir, fetchedEntries);
+    return {
+      entries: recorded.entries,
+      markdown: recorded.markdown,
+      hasNonCommercial: recorded.entries.some((entry) =>
+        isNonCommercialLicense(entry.license)
+      ),
+      creditsPath: recorded.creditsPath,
+      manifestPath: recorded.manifestPath,
+    };
+  }
+
+  let entries = fetchedEntries;
+  if (!hasSoundIds && directory) {
+    entries = await readAttributionManifest(directory);
+  }
+  const markdown = renderCreditsMarkdown(entries);
+  return {
+    entries,
+    markdown,
+    hasNonCommercial: entries.some((entry) => isNonCommercialLicense(entry.license)),
   };
 }
