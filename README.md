@@ -62,26 +62,37 @@ other MCP-compatible host.
 ## Overview
 
 - 🔍 **Search** by keywords with pagination, sorting, duration ranges, license,
-  tags, file type, category, uploader, and pack grouping.
-- 🎵 **Inspect** full metadata for a single sound: description, author, license,
-  technical audio properties, preview URLs, and waveform/spectrogram images.
+  tags/excluded tags, file type, category, uploader, channel count, sample rate,
+  rating, download count, geotags, and AudioCommons acoustic descriptors (BPM,
+  tonality, loop, single-event).
+- 🎵 **Inspect & Analyze** full sound metadata (including parsed `packId`,
+  preview URLs, and waveform/spectrogram images) plus AudioCommons acoustic
+  analysis (tempo, key, loudness, dynamics, timbre) without downloading.
+- 📦 **Browse Packs & Creators** to explore matching sounds from the same pack
+  or discover a creator's curated packs.
 - 🔗 **Discover similar** sounds using Freesound's acoustic and semantic
   similarity spaces, with relevance scores.
-- ⬇️ **Download** preview MP3/OGG files, or the original upload when OAuth2 is
-  configured. Files are streamed to disk and safely named.
-- 📎 **Resources and prompts** for license guidance, search syntax, attribution,
-  and layered sound-design workflows.
-- 🛡️ **Resilient** requests with timeouts, exponential backoff, and
-  `Retry-After` support.
+- ⬇️ **Download & Batch Download** MP3/OGG previews or original uploads (with
+  OAuth2), conflict handling (`overwrite`/`skip`/`rename`), bounded concurrency,
+  and automatic `CREDITS.md` + `freesound-manifest.json` attribution files.
+- 📎 **Resources and prompts** for license guidance, search syntax, live
+  sound/pack templates, attribution, and layered sound-design workflows.
+- 🛡️ **Resilient & Cached** requests with timeouts, exponential backoff,
+  `Retry-After` support, and a lightweight in-memory TTL/LRU read cache.
 
 ## Tools
 
 | Tool | Description | Read-only |
 | --- | --- | --- |
-| `freesound_search` | Search sounds with filters, sorting, and pagination | Yes |
+| `freesound_search` | Search sounds with metadata, technical, and acoustic filters | Yes |
 | `freesound_similar` | Find sounds similar to a reference sound | Yes |
-| `freesound_get_sound` | Get detailed metadata for one sound | Yes |
-| `freesound_download` | Download a preview or original file to disk | No |
+| `freesound_get_sound` | Get detailed metadata for one sound (including `packId`) | Yes |
+| `freesound_get_pack` | Get sound pack metadata and paginated sounds inside the pack | Yes |
+| `freesound_get_analysis` | Get AudioCommons tempo, key, loudness, loop, and timbre metrics | Yes |
+| `freesound_get_user` | Get a creator's public profile and curated sound packs | Yes |
+| `freesound_download` | Download a preview (MP3/OGG) or original file to disk | No |
+| `freesound_batch_download` | Concurrently download up to 25 sounds and generate `CREDITS.md` | No |
+| `freesound_generate_credits` | Generate or refresh `CREDITS.md` and `freesound-manifest.json` | No |
 
 ### `freesound_search`
 
@@ -95,10 +106,22 @@ other MCP-compatible host.
 | `maxDuration` | number | — | Maximum duration in seconds |
 | `license` | string | — | `Creative Commons 0`, `Attribution`, or `Attribution NonCommercial`; values with spaces are quoted automatically |
 | `tags` | string[] | — | Tags that every result must contain (AND) |
+| `excludeTags` | string[] | — | Tags to exclude from results (NOT) |
 | `type` | string | — | `wav`, `aif`, `aiff`, `ogg`, `mp3`, `m4a`, or `flac` |
 | `category` | string | — | Broad Sound Taxonomy category, for example `Instrument samples` |
 | `username` | string | — | Uploader username |
 | `groupByPack` | boolean | `false` | Return at most one sound per pack |
+| `channels` | integer | — | Exact channel count (1-8, e.g. `1` for mono, `2` for stereo) |
+| `minSamplerate` | integer | — | Minimum sample rate in Hz (e.g. `44100`, `48000`) |
+| `minRating` | number | — | Minimum average rating (0-5) |
+| `minDownloads` | integer | — | Minimum download count |
+| `minTempo` | number | — | Minimum AudioCommons tempo in BPM (`ac_tempo`) |
+| `maxTempo` | number | — | Maximum AudioCommons tempo in BPM (`ac_tempo`) |
+| `tonality` | string | — | AudioCommons tonality filter (`ac_tonality`), e.g. `C major` |
+| `loop` | boolean | — | Filter for seamless loops (`ac_loop`) |
+| `singleEvent` | boolean | — | Filter for single audio events / one-shots (`ac_single_event`) |
+| `isGeotagged` | boolean | — | Filter for sounds with/without geographic coordinates |
+| `rawFilter` | string | — | Raw Freesound Solr filter expression appended to structured filters |
 
 Returns `count`, `page`, `pageSize`, `totalPages`, and `results`. Each result
 contains `id`, `name`, `duration`, `license`, `preview`, and, when available,
@@ -152,9 +175,39 @@ Returns `id`, `name`, `description`, `tags`, `license`, `username`, and
 `bitrate`, `bitdepth`, `created`, `url`, `downloadUrl`, `previewHqMp3`,
 `previewLqMp3`, `previewHqOgg`, `previewLqOgg`, `waveformUrl`,
 `spectrogramUrl`, `downloads`, `rating`, `numRatings`, `numComments`,
-`category`, `subcategory`, `pack`, and `genAiPreference`.
+`category`, `subcategory`, `pack`, `packId`, and `genAiPreference`.
 
 `downloadUrl` points at the original file endpoint and requires OAuth2.
+
+### `freesound_get_pack`
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `packId` | integer | — (required) | Freesound pack ID |
+| `includeSounds` | boolean | `true` | Include paginated sounds belonging to the pack |
+| `page` | integer | `1` | Page number for pack sounds |
+| `pageSize` | integer | `15` | Pack sounds per page, 1-150 |
+
+### `freesound_get_analysis`
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `soundId` | integer | Freesound sound ID (required) |
+
+Returns AudioCommons acoustic metrics (`available`, `tempo`, `tempoConfidence`,
+`tonality`, `tonalityConfidence`, `noteName`, `noteMidi`, `noteFrequency`,
+`noteConfidence`, `loudness`, `dynamicRange`, `loop`, `singleEvent`,
+`brightness`, `warmth`, `hardness`, `depth`, `roughness`, `boominess`,
+`sharpness`, `reverb`) without downloading the audio file.
+
+### `freesound_get_user`
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `username` | string | — (required) | Freesound uploader username |
+| `includePacks` | boolean | `true` | Include paginated packs created by the user |
+| `page` | integer | `1` | Page number for user packs |
+| `pageSize` | integer | `15` | User packs per page, 1-150 |
 
 ### `freesound_download`
 
@@ -162,11 +215,35 @@ Returns `id`, `name`, `description`, `tags`, `license`, `username`, and
 | --- | --- | --- | --- |
 | `soundId` | integer | — (required) | Freesound sound ID |
 | `quality` | string | `lq` | `hq`/`lq` for previews, or `original` for the uploaded file |
+| `previewFormat` | string | `mp3` | Preferred preview format: `mp3` or `ogg` |
 | `filename` | string | generated | Output filename; unsafe characters are stripped and the extension is enforced |
 | `downloadDir` | string | `~/.freesound-mcp/downloads` | Target directory; supports `~` |
+| `conflictStrategy` | string | `overwrite` | Existing file behavior: `overwrite`, `skip`, or `rename` |
+| `writeAttribution` | boolean | `false` | Update `CREDITS.md` and `freesound-manifest.json` in `downloadDir` |
 
 Returns `filePath`, `soundId`, `name`, `quality`, `format`, `bytes`,
-`duration`, `license`, and `sourceUrl`.
+`duration`, `license`, `sourceUrl`, plus optional `username`, `pageUrl`,
+`skipped`, `creditsPath`, and `manifestPath`.
+
+### `freesound_batch_download`
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `soundIds` | integer[] | — (required) | 1-25 Freesound sound IDs (duplicates are ignored) |
+| `quality` | string | `lq` | `hq`/`lq` for previews, or `original` (requires OAuth2) |
+| `previewFormat` | string | `mp3` | Preferred preview format: `mp3` or `ogg` |
+| `downloadDir` | string | `~/.freesound-mcp/downloads` | Target directory |
+| `conflictStrategy` | string | `overwrite` | Existing file behavior: `overwrite`, `skip`, or `rename` |
+| `concurrency` | integer | `3` | Maximum concurrent downloads (1-5) |
+| `writeAttribution` | boolean | `true` | Generate/update `CREDITS.md` and `freesound-manifest.json` |
+
+### `freesound_generate_credits`
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `soundIds` | integer[] | — | Optional sound IDs (up to 25) to look up and include |
+| `downloadDir` | string | — | Directory containing `freesound-manifest.json` and/or target output folder |
+| `writeFiles` | boolean | `true` when `downloadDir` is set | Write `CREDITS.md` and `freesound-manifest.json` to disk |
 
 Notes:
 
@@ -187,6 +264,7 @@ attach as context.
 | `freesound://guides/licensing` | Creative Commons license table, attribution template, and checklist |
 | `freesound://guides/search` | Keyword syntax, filters, sorting, pagination, and follow-up tools |
 | `freesound://sounds/{soundId}` | Detailed JSON metadata for one sound (resource template) |
+| `freesound://packs/{packId}` | Detailed JSON metadata and first page of sounds for a pack (resource template) |
 
 ## Prompts
 
@@ -245,6 +323,8 @@ npm run build
 | `FREESOUND_TIMEOUT_MS` | No | `20000` | Per-request timeout in milliseconds |
 | `FREESOUND_MAX_RETRIES` | No | `2` | Retries for 429/5xx, timeouts, and network errors (0-5) |
 | `FREESOUND_RETRY_BASE_MS` | No | `500` | Base delay for exponential backoff |
+| `FREESOUND_CACHE_TTL_MS` | No | `60000` | In-memory TTL for read-only JSON GET cache (`0` disables caching) |
+| `FREESOUND_CACHE_MAX_ENTRIES` | No | `200` | Maximum entries kept in the in-memory LRU cache |
 | `FREESOUND_API_BASE_URL` | No | `https://freesound.org/apiv2` | API base URL override (testing or proxy) |
 
 Requests that receive `429 Too Many Requests` honour the `Retry-After` header
@@ -318,11 +398,11 @@ Add the server to `.vscode/mcp.json`:
 
 Ask your AI client in natural language:
 
-- "Find me a rainforest ambience under 30 seconds with a Creative Commons 0 license."
-- "Search for CC0 piano samples, newest first, 5 per page."
-- "Show me the details for sound #123456."
+- "Find me a stereo CC0 drum loop between 115 and 125 BPM with at least 48 kHz sample rate."
+- "Inspect sound #123456, check its AudioCommons tempo and loudness, and list the rest of its pack."
+- "Show me the profile and sound packs created by `fieldrecordist`."
 - "Find sounds similar to #123456."
-- "Download sound #123456 as a high-quality preview."
+- "Batch download sounds #101, #102, and #103 as HQ OGG previews into `./assets/sfx` and generate `CREDITS.md`."
 - "Download the original file for #123456." (requires OAuth2)
 
 The model calls the tools above and reports the license and author returned by
@@ -370,14 +450,21 @@ Project layout:
 
 - `src/index.ts` — stdio entry point and shutdown handling
 - `src/server.ts` — MCP tool registration, schemas, and error mapping
-- `src/freesound/client.ts` — authenticated HTTP client, timeouts, retries
-- `src/freesound/search.ts` — search parameters, filters, and result mapping
+- `src/freesound/client.ts` — authenticated HTTP client, timeouts, retries, and TTL/LRU cache
+- `src/freesound/search.ts` — search parameters, technical/acoustic filters, and result mapping
 - `src/freesound/similar.ts` — similar-sounds endpoint
-- `src/freesound/sounds.ts` — sound details, preview/original downloads
+- `src/freesound/sounds.ts` — sound details, single/batch downloads, and credit generation
+- `src/freesound/packs.ts` — pack metadata and pack sound listings
+- `src/freesound/analysis.ts` — AudioCommons acoustic analysis mapping
+- `src/freesound/users.ts` — creator profile and user pack listings
+- `src/freesound/credits.ts` — `CREDITS.md` rendering and `freesound-manifest.json` persistence
 - `src/freesound/errors.ts` — structured error types
-- `src/resources.ts` — MCP resources and the sound metadata template
+- `src/resources.ts` — MCP resources and sound/pack metadata templates
 - `src/prompts.ts` — MCP prompt templates
+- `scripts/check-version.mjs` — release metadata version consistency check
+- `scripts/extract-release-notes.mjs` — changelog section extractor for GitHub Releases
 - `server.json` — official MCP Registry metadata
+- `lhm.plugin.json` — LobeHub MCP Marketplace metadata
 - `test/` — unit tests, in-memory MCP tests, and a real stdio end-to-end test
 
 ## Contributing

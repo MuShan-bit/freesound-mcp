@@ -32,6 +32,9 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Check version metadata
+        run: npm run check:version
+
       - name: Run tests
         run: npm test
 
