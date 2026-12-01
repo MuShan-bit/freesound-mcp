@@ -38,10 +38,14 @@ const SEARCH_GUIDE = `# Freesound search guide
 
 - \`license\`: \`Creative Commons 0\`, \`Attribution\`, or \`Attribution NonCommercial\`.
 - \`minDuration\` / \`maxDuration\`: seconds.
-- \`tags\`: every listed tag must be present.
+- \`tags\` / \`excludeTags\`: tags that must be present (AND) or excluded (NOT).
 - \`type\`: \`wav\`, \`aif\`, \`aiff\`, \`ogg\`, \`mp3\`, \`m4a\`, or \`flac\`.
 - \`category\`: Broad Sound Taxonomy category, for example \`Instrument samples\`.
 - \`username\`: uploader name.
+- \`channels\`, \`minSamplerate\`, \`minRating\`, \`minDownloads\`: technical and popularity filters.
+- \`minTempo\` / \`maxTempo\`, \`tonality\`, \`loop\`, \`singleEvent\`: AudioCommons acoustic filters (\`ac_tempo\`, \`ac_tonality\`, \`ac_loop\`, \`ac_single_event\`).
+- \`isGeotagged\`: restrict to field recordings with geographic coordinates.
+- \`rawFilter\`: advanced Freesound Solr filter expression appended to structured filters.
 
 ## Sorting and pagination
 

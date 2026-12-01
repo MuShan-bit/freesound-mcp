@@ -141,10 +141,22 @@ export interface SearchSoundsInput {
   maxDuration?: number;
   license?: string;
   tags?: string[];
+  excludeTags?: string[];
   type?: SoundType;
   category?: string;
   username?: string;
   groupByPack?: boolean;
+  channels?: number;
+  minSamplerate?: number;
+  minRating?: number;
+  minDownloads?: number;
+  minTempo?: number;
+  maxTempo?: number;
+  tonality?: string;
+  loop?: boolean;
+  singleEvent?: boolean;
+  isGeotagged?: boolean;
+  rawFilter?: string;
 }
 
 export interface SearchResult {

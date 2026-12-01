@@ -159,6 +159,10 @@ export function createServer(): McpServer {
           .array(z.string())
           .optional()
           .describe("Tags that every result must contain (AND)"),
+        excludeTags: z
+          .array(z.string())
+          .optional()
+          .describe("Tags to exclude from results (NOT)"),
         type: z
           .enum(SOUND_TYPES)
           .optional()
@@ -174,6 +178,65 @@ export function createServer(): McpServer {
           .boolean()
           .optional()
           .describe("Return at most one sound per pack (default false)"),
+        channels: z
+          .number()
+          .int()
+          .min(1)
+          .max(8)
+          .optional()
+          .describe("Exact audio channel count (e.g. 1 for mono, 2 for stereo)"),
+        minSamplerate: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("Minimum sample rate in Hz (e.g. 44100 or 48000)"),
+        minRating: z
+          .number()
+          .min(0)
+          .max(5)
+          .optional()
+          .describe("Minimum average rating from 0 to 5"),
+        minDownloads: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("Minimum download count"),
+        minTempo: z
+          .number()
+          .nonnegative()
+          .optional()
+          .describe("Minimum AudioCommons estimated tempo in BPM (ac_tempo)"),
+        maxTempo: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Maximum AudioCommons estimated tempo in BPM (ac_tempo)"),
+        tonality: z
+          .string()
+          .optional()
+          .describe(
+            "AudioCommons tonality filter (ac_tonality), e.g. 'C major' or 'A minor'"
+          ),
+        loop: z
+          .boolean()
+          .optional()
+          .describe("Filter for seamless loops (ac_loop)"),
+        singleEvent: z
+          .boolean()
+          .optional()
+          .describe("Filter for single audio events / one-shots (ac_single_event)"),
+        isGeotagged: z
+          .boolean()
+          .optional()
+          .describe("Filter sounds with or without geographic coordinates (is_geotagged)"),
+        rawFilter: z
+          .string()
+          .optional()
+          .describe(
+            "Optional raw Freesound Solr filter expression appended to structured filters"
+          ),
       },
       outputSchema: SEARCH_RESULT_SHAPE,
       annotations: { readOnlyHint: true, openWorldHint: true },

@@ -108,7 +108,10 @@ test("freesound_search forwards pagination and filters", async () => {
         assert.equal(parsed.searchParams.get("page"), "2");
         assert.equal(parsed.searchParams.get("page_size"), "5");
         assert.equal(parsed.searchParams.get("sort"), "duration_asc");
-        assert.equal(parsed.searchParams.get("filter"), "tag:birds");
+        assert.equal(
+          parsed.searchParams.get("filter"),
+          "tag:birds -tag:speech channels:2 ac_tempo:[100 TO 125] ac_loop:true"
+        );
         return jsonResponse({ count: 0, results: [] });
       },
       async () => {
@@ -120,6 +123,11 @@ test("freesound_search forwards pagination and filters", async () => {
             pageSize: 5,
             sort: "duration_asc",
             tags: ["birds"],
+            excludeTags: ["speech"],
+            channels: 2,
+            minTempo: 100,
+            maxTempo: 125,
+            loop: true,
           },
         });
 

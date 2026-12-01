@@ -60,6 +60,29 @@ test("buildFilter supports open-ended duration ranges", () => {
   assert.equal(buildFilter({ query: "rain", maxDuration: 30 }), "duration:[* TO 30]");
 });
 
+test("buildFilter supports technical, acoustic, and raw filters", () => {
+  assert.equal(
+    buildFilter({
+      query: "drums",
+      excludeTags: ["speech", "human voice"],
+      channels: 2,
+      minSamplerate: 48000,
+      minRating: 4,
+      minDownloads: 50,
+      minTempo: 110,
+      maxTempo: 130,
+      tonality: "C major",
+      loop: true,
+      singleEvent: false,
+      isGeotagged: true,
+      rawFilter: "bitdepth:24",
+    }),
+    '-tag:speech -tag:"human voice" channels:2 samplerate:[48000 TO *] avg_rating:[4 TO *] num_downloads:[50 TO *] ac_tempo:[110 TO 130] ac_tonality:"C major" ac_loop:true ac_single_event:false is_geotagged:true bitdepth:24'
+  );
+  assert.equal(buildFilter({ query: "synth", minTempo: 90 }), "ac_tempo:[90 TO *]");
+  assert.equal(buildFilter({ query: "synth", maxTempo: 140 }), "ac_tempo:[* TO 140]");
+});
+
 test("quotes only filter values that need it", () => {
   assert.equal(quoteFilterValue("Attribution"), "Attribution");
   assert.equal(quoteFilterValue("rain_forest-01"), "rain_forest-01");
@@ -87,6 +110,15 @@ test("rejects invalid pagination, sorting, and durations", () => {
     { query: "rain", minDuration: -1 },
     { query: "rain", maxDuration: 0 },
     { query: "rain", minDuration: 10, maxDuration: 5 },
+    { query: "rain", channels: 0 },
+    { query: "rain", channels: 9 },
+    { query: "rain", minSamplerate: 0 },
+    { query: "rain", minRating: -0.5 },
+    { query: "rain", minRating: 5.5 },
+    { query: "rain", minDownloads: -1 },
+    { query: "rain", minTempo: -10 },
+    { query: "rain", maxTempo: 0 },
+    { query: "rain", minTempo: 140, maxTempo: 120 },
   ];
 
   for (const input of invalidInputs) {

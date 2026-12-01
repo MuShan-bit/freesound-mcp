@@ -88,7 +88,54 @@ export function normalizeSearchInput(input: SearchSoundsInput): NormalizedSearch
     throw invalidInput("minDuration must be less than or equal to maxDuration.");
   }
 
+  if (
+    input.channels !== undefined &&
+    (!Number.isInteger(input.channels) || input.channels < 1 || input.channels > 8)
+  ) {
+    throw invalidInput("channels must be an integer between 1 and 8.");
+  }
+  if (
+    input.minSamplerate !== undefined &&
+    (!Number.isInteger(input.minSamplerate) || input.minSamplerate <= 0)
+  ) {
+    throw invalidInput("minSamplerate must be a positive integer in Hz.");
+  }
+  if (
+    input.minRating !== undefined &&
+    (!Number.isFinite(input.minRating) || input.minRating < 0 || input.minRating > 5)
+  ) {
+    throw invalidInput("minRating must be a number between 0 and 5.");
+  }
+  if (
+    input.minDownloads !== undefined &&
+    (!Number.isInteger(input.minDownloads) || input.minDownloads < 0)
+  ) {
+    throw invalidInput("minDownloads must be a non-negative integer.");
+  }
+  if (
+    input.minTempo !== undefined &&
+    (!Number.isFinite(input.minTempo) || input.minTempo < 0)
+  ) {
+    throw invalidInput("minTempo must be a non-negative number (BPM).");
+  }
+  if (
+    input.maxTempo !== undefined &&
+    (!Number.isFinite(input.maxTempo) || input.maxTempo <= 0)
+  ) {
+    throw invalidInput("maxTempo must be a positive number (BPM).");
+  }
+  if (
+    input.minTempo !== undefined &&
+    input.maxTempo !== undefined &&
+    input.minTempo > input.maxTempo
+  ) {
+    throw invalidInput("minTempo must be less than or equal to maxTempo.");
+  }
+
   const tags = input.tags
+    ?.map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+  const excludeTags = input.excludeTags
     ?.map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
 
@@ -100,6 +147,7 @@ export function normalizeSearchInput(input: SearchSoundsInput): NormalizedSearch
     sort,
     groupByPack: input.groupByPack ?? false,
     ...(tags ? { tags } : {}),
+    ...(excludeTags ? { excludeTags } : {}),
   };
 }
 
@@ -121,6 +169,10 @@ function buildFilterFromNormalized(input: NormalizedSearchInput): string | undef
     filters.push(`tag:${quoteFilterValue(tag)}`);
   }
 
+  for (const tag of input.excludeTags ?? []) {
+    filters.push(`-tag:${quoteFilterValue(tag)}`);
+  }
+
   if (input.type) {
     filters.push(`type:${quoteFilterValue(input.type)}`);
   }
@@ -133,6 +185,50 @@ function buildFilterFromNormalized(input: NormalizedSearchInput): string | undef
   const username = input.username?.trim();
   if (username) {
     filters.push(`username:${quoteFilterValue(username)}`);
+  }
+
+  if (input.channels !== undefined) {
+    filters.push(`channels:${input.channels}`);
+  }
+
+  if (input.minSamplerate !== undefined) {
+    filters.push(`samplerate:[${input.minSamplerate} TO *]`);
+  }
+
+  if (input.minRating !== undefined) {
+    filters.push(`avg_rating:[${input.minRating} TO *]`);
+  }
+
+  if (input.minDownloads !== undefined) {
+    filters.push(`num_downloads:[${input.minDownloads} TO *]`);
+  }
+
+  if (input.minTempo !== undefined || input.maxTempo !== undefined) {
+    const start = input.minTempo ?? "*";
+    const end = input.maxTempo ?? "*";
+    filters.push(`ac_tempo:[${start} TO ${end}]`);
+  }
+
+  const tonality = input.tonality?.trim();
+  if (tonality) {
+    filters.push(`ac_tonality:${quoteFilterValue(tonality)}`);
+  }
+
+  if (input.loop !== undefined) {
+    filters.push(`ac_loop:${input.loop ? "true" : "false"}`);
+  }
+
+  if (input.singleEvent !== undefined) {
+    filters.push(`ac_single_event:${input.singleEvent ? "true" : "false"}`);
+  }
+
+  if (input.isGeotagged !== undefined) {
+    filters.push(`is_geotagged:${input.isGeotagged ? "true" : "false"}`);
+  }
+
+  const rawFilter = input.rawFilter?.trim();
+  if (rawFilter) {
+    filters.push(rawFilter);
   }
 
   return filters.length > 0 ? filters.join(" ") : undefined;
