@@ -1,4 +1,4 @@
-name: Publish to MCP Registry
+name: Release (npm, MCP Registry & GitHub)
 
 on:
   workflow_dispatch:
@@ -10,8 +10,63 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  publish-npm:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Verify version metadata consistency
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            node scripts/check-version.mjs "${{ github.ref_name }}"
+          else
+            node scripts/check-version.mjs
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Publish to npm (if not already published)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          pkg_name="$(node -p "require('./package.json').name")"
+          pkg_version="$(node -p "require('./package.json').version")"
+
+          if npm view "${pkg_name}@${pkg_version}" version >/dev/null 2>&1; then
+            echo "${pkg_name}@${pkg_version} is already published on npm; skipping."
+            exit 0
+          fi
+
+          # Uses npm Trusted Publishing (OIDC) when NPM_TOKEN is unset, or falls
+          # back to NODE_AUTH_TOKEN when configured in repository secrets.
+          npm publish --provenance --access public
+
+  publish-mcp:
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     env:
       MCP_PUBLISHER_VERSION: v1.8.1
 
@@ -45,3 +100,29 @@ jobs:
 
       - name: Publish server to MCP Registry
         run: ./mcp-publisher publish
+
+  github-release:
+    needs: [publish-npm, publish-mcp]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract release notes from CHANGELOG.md
+        run: node scripts/extract-release-notes.mjs "${{ github.ref_name }}" > release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file release-notes.md
+          else
+            gh release create "$tag" --title "$tag" --notes-file release-notes.md
+          fi
