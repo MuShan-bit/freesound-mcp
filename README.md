@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/MuShan-bit/freesound-mcp/actions/workflows/ci.yml">
     <img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/MuShan-bit/freesound-mcp/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white">
   </a>
