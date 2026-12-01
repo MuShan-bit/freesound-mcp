@@ -318,3 +318,109 @@ test("reads the retry budget from the environment", async () => {
     restore();
   }
 });
+
+test("caches repeated read-only getJson calls within TTL and isolates mutations", async () => {
+  let calls = 0;
+  let now = 1_000;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    cacheTtlMs: 5_000,
+    now: () => now,
+    fetchImpl: async () => {
+      calls += 1;
+      return jsonResponse({ id: 1, tags: ["rain"] });
+    },
+  });
+
+  const first = await client.getJson("/sounds/1/");
+  first.tags.push("mutated");
+
+  now += 4_999;
+  const second = await client.getJson("/sounds/1/");
+  assert.equal(calls, 1);
+  assert.deepEqual(second, { id: 1, tags: ["rain"] });
+  assert.equal(client.cacheSize, 1);
+
+  now += 1;
+  const third = await client.getJson("/sounds/1/");
+  assert.equal(calls, 2);
+  assert.deepEqual(third, { id: 1, tags: ["rain"] });
+});
+
+test("evicts least recently used cache entries when exceeding cacheMaxEntries", async () => {
+  let calls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    cacheTtlMs: 60_000,
+    cacheMaxEntries: 2,
+    fetchImpl: async (url) => {
+      calls += 1;
+      return jsonResponse({ url });
+    },
+  });
+
+  await client.getJson("/sounds/1/");
+  await client.getJson("/sounds/2/");
+  // Touch /sounds/1/ so /sounds/2/ becomes the oldest entry.
+  await client.getJson("/sounds/1/");
+  await client.getJson("/sounds/3/");
+
+  assert.equal(calls, 3);
+  assert.equal(client.cacheSize, 2);
+
+  await client.getJson("/sounds/1/");
+  assert.equal(calls, 3);
+
+  await client.getJson("/sounds/2/");
+  assert.equal(calls, 4);
+});
+
+test("supports disabling cache via option, env, or oauth mode and never caches errors", async () => {
+  let calls = 0;
+  const restoreEnv = setEnv("FREESOUND_CACHE_TTL_MS", "0");
+  try {
+    const envDisabledClient = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      fetchImpl: async () => {
+        calls += 1;
+        return jsonResponse({ ok: true });
+      },
+    });
+    await envDisabledClient.getJson("/sounds/1/");
+    await envDisabledClient.getJson("/sounds/1/");
+    assert.equal(calls, 2);
+  } finally {
+    restoreEnv();
+  }
+
+  let oauthCalls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    oauthToken: "oauth",
+    baseUrl: "https://example.test/apiv2",
+    cacheTtlMs: 60_000,
+    maxRetries: 0,
+    fetchImpl: async (url) => {
+      oauthCalls += 1;
+      if (url.includes("/fail/")) {
+        return jsonResponse({ detail: "boom" }, { status: 404 });
+      }
+      return jsonResponse({ count: oauthCalls });
+    },
+  });
+
+  await client.getJson("/me/", { auth: "oauth" });
+  await client.getJson("/me/", { auth: "oauth" });
+  assert.equal(oauthCalls, 2);
+
+  await client.getJson("/sounds/9/", { cache: false });
+  await client.getJson("/sounds/9/", { cache: false });
+  assert.equal(oauthCalls, 4);
+
+  await assert.rejects(client.getJson("/fail/"), isFreesoundError("NOT_FOUND"));
+  await assert.rejects(client.getJson("/fail/"), isFreesoundError("NOT_FOUND"));
+  assert.equal(oauthCalls, 6);
+});

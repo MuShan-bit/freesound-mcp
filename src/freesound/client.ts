@@ -5,8 +5,15 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_RETRY_BASE_MS = 500;
 const MAX_RETRY_DELAY_MS = 10_000;
+const DEFAULT_CACHE_TTL_MS = 60_000;
+const DEFAULT_CACHE_MAX_ENTRIES = 200;
 
 export type AuthMode = "token" | "oauth" | "none";
+
+interface CacheEntry {
+  value: unknown;
+  expiresAt: number;
+}
 
 export interface FreesoundClientOptions {
   apiKey?: string;
@@ -15,15 +22,19 @@ export interface FreesoundClientOptions {
   timeoutMs?: number;
   maxRetries?: number;
   retryBaseMs?: number;
+  cacheTtlMs?: number;
+  cacheMaxEntries?: number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
+  now?: () => number;
 }
 
 export interface FetchOptions {
   params?: URLSearchParams;
   auth?: AuthMode;
   accept?: string;
+  cache?: boolean;
 }
 
 function readEnv(name: string): string | undefined {
@@ -81,6 +92,7 @@ function defaultSleep(ms: number): Promise<void> {
  */
 export class FreesoundClient {
   readonly #options: FreesoundClientOptions;
+  readonly #cache = new Map<string, CacheEntry>();
 
   constructor(options: FreesoundClientOptions = {}) {
     this.#options = options;
@@ -113,6 +125,30 @@ export class FreesoundClient {
       parsePositiveInt(readEnv("FREESOUND_RETRY_BASE_MS")) ??
       DEFAULT_RETRY_BASE_MS
     );
+  }
+
+  get cacheTtlMs(): number {
+    return (
+      this.#options.cacheTtlMs ??
+      parseNonNegativeInt(readEnv("FREESOUND_CACHE_TTL_MS")) ??
+      DEFAULT_CACHE_TTL_MS
+    );
+  }
+
+  get cacheMaxEntries(): number {
+    return (
+      this.#options.cacheMaxEntries ??
+      parsePositiveInt(readEnv("FREESOUND_CACHE_MAX_ENTRIES")) ??
+      DEFAULT_CACHE_MAX_ENTRIES
+    );
+  }
+
+  get cacheSize(): number {
+    return this.#cache.size;
+  }
+
+  clearCache(): void {
+    this.#cache.clear();
   }
 
   buildUrl(pathOrUrl: string, params?: URLSearchParams): string {
@@ -230,19 +266,77 @@ export class FreesoundClient {
     }
   }
 
+  #now(): number {
+    return (this.#options.now ?? Date.now)();
+  }
+
+  #readCache<T>(key: string): { hit: true; value: T } | { hit: false } {
+    const entry = this.#cache.get(key);
+    if (!entry) {
+      return { hit: false };
+    }
+    if (entry.expiresAt <= this.#now()) {
+      this.#cache.delete(key);
+      return { hit: false };
+    }
+    // Refresh insertion order for LRU eviction.
+    this.#cache.delete(key);
+    this.#cache.set(key, entry);
+    return { hit: true, value: structuredClone(entry.value) as T };
+  }
+
+  #writeCache(key: string, value: unknown, ttlMs: number): void {
+    const maxEntries = this.cacheMaxEntries;
+    if (ttlMs <= 0 || maxEntries <= 0) {
+      return;
+    }
+    this.#cache.delete(key);
+    this.#cache.set(key, {
+      value: structuredClone(value),
+      expiresAt: this.#now() + ttlMs,
+    });
+    while (this.#cache.size > maxEntries) {
+      const oldestKey = this.#cache.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.#cache.delete(oldestKey);
+    }
+  }
+
   async getJson<T>(pathOrUrl: string, options: FetchOptions = {}): Promise<T> {
+    const auth = options.auth ?? "token";
+    const ttlMs = this.cacheTtlMs;
+    const useCache = options.cache !== false && auth !== "oauth" && ttlMs > 0;
+    const cacheKey = useCache
+      ? `${auth}:${this.buildUrl(pathOrUrl, options.params)}`
+      : undefined;
+
+    if (cacheKey) {
+      const cached = this.#readCache<T>(cacheKey);
+      if (cached.hit) {
+        return cached.value;
+      }
+    }
+
     const response = await this.fetch(pathOrUrl, {
       ...options,
       accept: options.accept ?? "application/json",
     });
+    let parsed: T;
     try {
-      return (await response.json()) as T;
+      parsed = (await response.json()) as T;
     } catch (error) {
       throw new FreesoundError("Freesound returned a response that is not valid JSON.", {
         code: "INVALID_RESPONSE",
         cause: error,
       });
     }
+
+    if (cacheKey) {
+      this.#writeCache(cacheKey, parsed, ttlMs);
+    }
+    return parsed;
   }
 }
 

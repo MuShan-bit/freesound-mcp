@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { defaultClient } from "../../build/freesound/client.js";
 
 export function jsonResponse(body, init = {}) {
   return new Response(JSON.stringify(body), {
@@ -60,6 +61,7 @@ export function withApiKey(value = "test-api-key") {
 export async function withGlobalFetch(handler, fn) {
   const original = globalThis.fetch;
   const calls = [];
+  defaultClient.clearCache();
   globalThis.fetch = async (input, init) => {
     const url =
       typeof input === "string"
@@ -74,5 +76,6 @@ export async function withGlobalFetch(handler, fn) {
     return await fn(calls);
   } finally {
     globalThis.fetch = original;
+    defaultClient.clearCache();
   }
 }
