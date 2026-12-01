@@ -82,11 +82,69 @@ test("exposes sound metadata through a resource template", async () => {
   }
 });
 
+test("exposes pack metadata through a resource template", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    const { resourceTemplates } = await client.listResourceTemplates();
+    assert.ok(
+      resourceTemplates.some(
+        (template) => template.uriTemplate === "freesound://packs/{packId}"
+      )
+    );
+
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/packs/15/") {
+          return jsonResponse({
+            id: 15,
+            name: "Rain Pack",
+            username: "alice",
+            num_sounds: 1,
+          });
+        }
+        if (parsed.pathname === "/apiv2/packs/15/sounds/") {
+          return jsonResponse({
+            count: 1,
+            results: [
+              {
+                id: 42,
+                name: "Rain",
+                duration: 2,
+                license: "Creative Commons 0",
+              },
+            ],
+          });
+        }
+        return new Response("", { status: 404 });
+      },
+      async () => {
+        const result = await client.readResource({
+          uri: "freesound://packs/15",
+        });
+        assert.equal(result.contents[0].mimeType, "application/json");
+        const body = JSON.parse(result.contents[0].text);
+        assert.equal(body.id, 15);
+        assert.equal(body.name, "Rain Pack");
+        assert.equal(body.sounds.results[0].id, 42);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
 test("rejects malformed sound resource URIs", async () => {
   const { server, client } = await connect();
   try {
     await assert.rejects(
       client.readResource({ uri: "freesound://sounds/not-a-number" })
+    );
+    await assert.rejects(
+      client.readResource({ uri: "freesound://packs/not-a-number" })
     );
   } finally {
     await client.close();

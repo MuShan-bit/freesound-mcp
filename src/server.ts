@@ -1,9 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { getSoundAnalysis } from "./freesound/analysis.js";
+import { getPack } from "./freesound/packs.js";
 import { searchSounds } from "./freesound/search.js";
 import { getSimilarSounds } from "./freesound/similar.js";
 import { downloadSound, getSound } from "./freesound/sounds.js";
+import { getUser } from "./freesound/users.js";
 import {
   AUDIO_QUALITIES,
   SIMILARITY_SPACES,
@@ -78,10 +81,108 @@ const SOUND_DETAILS_SHAPE = {
   category: z.string().optional().describe("Broad Sound Taxonomy category"),
   subcategory: z.string().optional().describe("Broad Sound Taxonomy subcategory"),
   pack: z.string().optional().describe("Pack API URL, when the sound belongs to a pack"),
+  packId: z
+    .number()
+    .int()
+    .optional()
+    .describe("Parsed Freesound pack ID, ready to pass to freesound_get_pack"),
   genAiPreference: z
     .string()
     .optional()
     .describe("Uploader preference for generative AI training"),
+};
+
+const PACK_SUMMARY_SCHEMA = z.object({
+  id: z.number().describe("Pack ID"),
+  name: z.string().describe("Pack name"),
+  username: z.string().describe("Pack creator username"),
+  numSounds: z.number().describe("Number of sounds in the pack"),
+  description: z.string().optional().describe("Pack description"),
+  created: z.string().optional().describe("Creation timestamp"),
+  url: z.string().optional().describe("Freesound web URL for the pack"),
+  downloadUrl: z
+    .string()
+    .optional()
+    .describe("Pack ZIP download endpoint (requires OAuth2)"),
+});
+
+const PACK_LIST_RESULT_SCHEMA = z.object({
+  count: z.number().describe("Total number of packs"),
+  page: z.number().describe("Current page number"),
+  pageSize: z.number().describe("Results per page"),
+  totalPages: z.number().describe("Total number of pages"),
+  results: z.array(PACK_SUMMARY_SCHEMA),
+});
+
+const PACK_DETAILS_SHAPE = {
+  id: z.number().describe("Pack ID"),
+  name: z.string().describe("Pack name"),
+  username: z.string().describe("Pack creator username"),
+  numSounds: z.number().describe("Number of sounds in the pack"),
+  description: z.string().optional().describe("Pack description"),
+  created: z.string().optional().describe("Creation timestamp"),
+  url: z.string().optional().describe("Freesound web URL for the pack"),
+  downloadUrl: z
+    .string()
+    .optional()
+    .describe("Pack ZIP download endpoint (requires OAuth2)"),
+  soundsUrl: z.string().optional().describe("Pack sounds API URL"),
+  sounds: z
+    .object(SEARCH_RESULT_SHAPE)
+    .optional()
+    .describe("Paginated list of sounds inside this pack"),
+};
+
+const SOUND_ANALYSIS_SHAPE = {
+  soundId: z.number().describe("Freesound sound ID"),
+  name: z.string().describe("Sound name"),
+  duration: z.number().describe("Sound duration in seconds"),
+  available: z
+    .boolean()
+    .describe("Whether Freesound has AudioCommons analysis data for this sound"),
+  tempo: z.number().optional().describe("Estimated tempo in BPM (ac_tempo)"),
+  tempoConfidence: z
+    .number()
+    .optional()
+    .describe("Confidence score for tempo estimation"),
+  tonality: z.string().optional().describe("Estimated musical key/tonality"),
+  tonalityConfidence: z
+    .number()
+    .optional()
+    .describe("Confidence score for tonality estimation"),
+  noteName: z.string().optional().describe("Dominant musical note name"),
+  noteMidi: z.number().optional().describe("Dominant note MIDI number"),
+  noteFrequency: z.number().optional().describe("Dominant note frequency in Hz"),
+  noteConfidence: z.number().optional().describe("Confidence score for note estimation"),
+  loudness: z.number().optional().describe("Integrated loudness in LUFS"),
+  dynamicRange: z.number().optional().describe("Dynamic range in dB"),
+  loop: z.boolean().optional().describe("Whether the sound is classified as a loop"),
+  singleEvent: z
+    .boolean()
+    .optional()
+    .describe("Whether the sound is classified as a single audio event"),
+  brightness: z.number().optional().describe("Perceptual brightness score (0-100)"),
+  warmth: z.number().optional().describe("Perceptual warmth score (0-100)"),
+  hardness: z.number().optional().describe("Perceptual hardness score (0-100)"),
+  depth: z.number().optional().describe("Perceptual depth score (0-100)"),
+  roughness: z.number().optional().describe("Perceptual roughness score (0-100)"),
+  boominess: z.number().optional().describe("Perceptual boominess score (0-100)"),
+  sharpness: z.number().optional().describe("Perceptual sharpness score (0-100)"),
+  reverb: z.boolean().optional().describe("Whether significant reverb is detected"),
+};
+
+const USER_PROFILE_SHAPE = {
+  username: z.string().describe("Freesound username"),
+  url: z.string().optional().describe("Freesound profile URL"),
+  about: z.string().optional().describe("User biography"),
+  homePage: z.string().optional().describe("User external website"),
+  dateJoined: z.string().optional().describe("Account creation timestamp"),
+  numSounds: z.number().optional().describe("Total uploaded sounds"),
+  numPacks: z.number().optional().describe("Total created packs"),
+  avatarUrl: z.string().optional().describe("Avatar image URL"),
+  packs: PACK_LIST_RESULT_SCHEMA.optional().describe(
+    "Paginated list of packs created by this user"
+  ),
 };
 
 function errorResult(error: unknown): CallToolResult {
@@ -370,6 +471,111 @@ export function createServer(): McpServer {
           filename: args.filename,
           downloadDir: args.downloadDir,
         });
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_get_pack",
+    {
+      title: "Freesound Pack Details",
+      description:
+        "Get metadata for a Freesound sound pack and optionally list the sounds " +
+        "inside it with pagination. Useful for finding matching sounds from the same recording session.",
+      inputSchema: {
+        packId: z.number().int().positive().describe("Freesound pack ID"),
+        includeSounds: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe("Include paginated sounds inside the pack (default true)"),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Page number for pack sounds, starting at 1 (default 1)"),
+        pageSize: z
+          .number()
+          .int()
+          .min(1)
+          .max(150)
+          .optional()
+          .describe("Pack sounds per page, 1-150 (default 15)"),
+      },
+      outputSchema: PACK_DETAILS_SHAPE,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await getPack(args);
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_get_analysis",
+    {
+      title: "Freesound Audio Analysis",
+      description:
+        "Get AudioCommons acoustic analysis for a sound without downloading it: " +
+        "tempo (BPM), tonality/key, dominant pitch, loudness (LUFS), dynamic range, " +
+        "loop/single-event flags, and timbral descriptors (brightness, warmth, hardness, etc.).",
+      inputSchema: {
+        soundId: z.number().int().positive().describe("Freesound sound ID"),
+      },
+      outputSchema: SOUND_ANALYSIS_SHAPE,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await getSoundAnalysis(args.soundId);
+        return jsonResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "freesound_get_user",
+    {
+      title: "Freesound User Profile",
+      description:
+        "Get a Freesound creator's public profile and optionally list their curated sound packs.",
+      inputSchema: {
+        username: z.string().min(1).describe("Freesound uploader username"),
+        includePacks: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe("Include paginated sound packs created by this user (default true)"),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Page number for user packs, starting at 1 (default 1)"),
+        pageSize: z
+          .number()
+          .int()
+          .min(1)
+          .max(150)
+          .optional()
+          .describe("User packs per page, 1-150 (default 15)"),
+      },
+      outputSchema: USER_PROFILE_SHAPE,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const result = await getUser(args);
         return jsonResult(result);
       } catch (error) {
         return errorResult(error);

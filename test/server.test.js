@@ -31,7 +31,15 @@ test("exposes both tools and reports the package version", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["freesound_download", "freesound_get_sound", "freesound_search", "freesound_similar"]
+      [
+        "freesound_download",
+        "freesound_get_analysis",
+        "freesound_get_pack",
+        "freesound_get_sound",
+        "freesound_get_user",
+        "freesound_search",
+        "freesound_similar",
+      ]
     );
 
     const search = tools.find((tool) => tool.name === "freesound_search");
@@ -352,6 +360,84 @@ test("original downloads without OAuth2 return a friendly error", async () => {
     await server.close();
     removeTempDir(directory);
     restoreToken();
+    restoreKey();
+  }
+});
+
+test("freesound_get_pack, freesound_get_analysis, and freesound_get_user return structured content", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/packs/21/") {
+          return jsonResponse({
+            id: 21,
+            name: "UI Kit",
+            username: "bob",
+            num_sounds: 1,
+          });
+        }
+        if (parsed.pathname === "/apiv2/packs/21/sounds/") {
+          return jsonResponse({
+            count: 1,
+            results: [{ id: 100, name: "Click", duration: 0.2, license: "Creative Commons 0" }],
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/100/") {
+          return jsonResponse({
+            id: 100,
+            name: "Click",
+            duration: 0.2,
+            ac_analysis: { ac_single_event: true, ac_loudness: -12.5 },
+          });
+        }
+        if (parsed.pathname === "/apiv2/users/bob/") {
+          return jsonResponse({
+            username: "bob",
+            num_sounds: 5,
+            num_packs: 1,
+          });
+        }
+        if (parsed.pathname === "/apiv2/users/bob/packs/") {
+          return jsonResponse({
+            count: 1,
+            results: [{ id: 21, name: "UI Kit", username: "bob", num_sounds: 1 }],
+          });
+        }
+        return new Response("", { status: 404 });
+      },
+      async () => {
+        const pack = await client.callTool({
+          name: "freesound_get_pack",
+          arguments: { packId: 21 },
+        });
+        assert.notEqual(pack.isError, true);
+        assert.equal(pack.structuredContent.name, "UI Kit");
+        assert.equal(pack.structuredContent.sounds.results[0].id, 100);
+
+        const analysis = await client.callTool({
+          name: "freesound_get_analysis",
+          arguments: { soundId: 100 },
+        });
+        assert.notEqual(analysis.isError, true);
+        assert.equal(analysis.structuredContent.available, true);
+        assert.equal(analysis.structuredContent.singleEvent, true);
+        assert.equal(analysis.structuredContent.loudness, -12.5);
+
+        const user = await client.callTool({
+          name: "freesound_get_user",
+          arguments: { username: "bob" },
+        });
+        assert.notEqual(user.isError, true);
+        assert.equal(user.structuredContent.username, "bob");
+        assert.equal(user.structuredContent.packs.results[0].id, 21);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
     restoreKey();
   }
 });

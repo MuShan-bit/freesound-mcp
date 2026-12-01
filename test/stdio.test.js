@@ -121,7 +121,15 @@ test("the built server handles the full workflow over stdio", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ["freesound_download", "freesound_get_sound", "freesound_search", "freesound_similar"]
+      [
+        "freesound_download",
+        "freesound_get_analysis",
+        "freesound_get_pack",
+        "freesound_get_sound",
+        "freesound_get_user",
+        "freesound_search",
+        "freesound_similar",
+      ]
     );
     assert.equal(client.getServerVersion()?.version, VERSION);
 

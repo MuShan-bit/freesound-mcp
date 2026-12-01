@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { defaultClient, type FreesoundClient } from "./client.js";
 import { FreesoundError } from "./errors.js";
+import { parsePackIdFromUrl } from "./packs.js";
 import {
   AUDIO_QUALITIES,
   type AudioQuality,
@@ -197,6 +198,10 @@ export function toSoundDetails(item: RawSound): SoundDetails {
   const pack = stringOrUndefined(item.pack);
   if (pack) {
     details.pack = pack;
+    const packId = parsePackIdFromUrl(pack);
+    if (packId !== undefined) {
+      details.packId = packId;
+    }
   }
   const genAiPreference = stringOrUndefined(item.gen_ai_preference);
   if (genAiPreference) {

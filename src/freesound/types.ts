@@ -73,7 +73,147 @@ export interface SoundDetails {
   category?: string;
   subcategory?: string;
   pack?: string;
+  packId?: number;
   genAiPreference?: string;
+}
+
+export interface RawAcAnalysis {
+  ac_tempo?: number;
+  ac_tempo_confidence?: number;
+  ac_tonality?: string;
+  ac_tonality_confidence?: number;
+  ac_note_name?: string;
+  ac_note_midi?: number;
+  ac_note_frequency?: number;
+  ac_note_confidence?: number;
+  ac_loudness?: number;
+  ac_dynamic_range?: number;
+  ac_loop?: boolean;
+  ac_single_event?: boolean;
+  ac_brightness?: number;
+  ac_warmth?: number;
+  ac_hardness?: number;
+  ac_depth?: number;
+  ac_roughness?: number;
+  ac_boominess?: number;
+  ac_sharpness?: number;
+  ac_reverb?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SoundAnalysis {
+  soundId: number;
+  name: string;
+  duration: number;
+  available: boolean;
+  tempo?: number;
+  tempoConfidence?: number;
+  tonality?: string;
+  tonalityConfidence?: number;
+  noteName?: string;
+  noteMidi?: number;
+  noteFrequency?: number;
+  noteConfidence?: number;
+  loudness?: number;
+  dynamicRange?: number;
+  loop?: boolean;
+  singleEvent?: boolean;
+  brightness?: number;
+  warmth?: number;
+  hardness?: number;
+  depth?: number;
+  roughness?: number;
+  boominess?: number;
+  sharpness?: number;
+  reverb?: boolean;
+}
+
+export interface RawPack {
+  id: number;
+  name?: string;
+  description?: string;
+  username?: string;
+  created?: string;
+  url?: string;
+  num_sounds?: number;
+  sounds?: string;
+  download?: string;
+  [key: string]: unknown;
+}
+
+export interface PackSummary {
+  id: number;
+  name: string;
+  username: string;
+  numSounds: number;
+  description?: string;
+  created?: string;
+  url?: string;
+  downloadUrl?: string;
+}
+
+export interface PackDetails extends PackSummary {
+  soundsUrl?: string;
+  sounds?: SearchResult;
+}
+
+export interface GetPackInput {
+  packId: number;
+  includeSounds?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface RawUserAvatar {
+  small?: string;
+  medium?: string;
+  large?: string;
+}
+
+export interface RawUser {
+  username?: string;
+  url?: string;
+  about?: string;
+  home_page?: string;
+  date_joined?: string;
+  num_sounds?: number;
+  num_packs?: number;
+  avatar?: RawUserAvatar;
+  [key: string]: unknown;
+}
+
+export interface PackListData {
+  count?: number;
+  next?: string | null;
+  previous?: string | null;
+  results: RawPack[];
+}
+
+export interface PackListResult {
+  count: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  results: PackSummary[];
+}
+
+export interface UserProfile {
+  username: string;
+  url?: string;
+  about?: string;
+  homePage?: string;
+  dateJoined?: string;
+  numSounds?: number;
+  numPacks?: number;
+  avatarUrl?: string;
+  packs?: PackListResult;
+}
+
+export interface GetUserInput {
+  username: string;
+  includePacks?: boolean;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface RawPreviewMap {
@@ -121,6 +261,7 @@ export interface RawSound {
   subcategory?: string;
   pack?: string;
   gen_ai_preference?: string;
+  ac_analysis?: RawAcAnalysis | null;
   score?: number;
   [key: string]: unknown;
 }

@@ -86,6 +86,7 @@ test("getSound requests detail fields and maps the response", async () => {
     category: "Nature sounds",
     subcategory: "Rain",
     pack: "https://freesound.org/apiv2/packs/1/",
+    packId: 1,
     genAiPreference: "no-gen-ai",
   });
 });

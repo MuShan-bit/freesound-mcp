@@ -1,4 +1,5 @@
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { getPack } from "./freesound/packs.js";
 import { getSound } from "./freesound/sounds.js";
 
 const LICENSING_GUIDE = `# Freesound licenses and attribution
@@ -56,24 +57,27 @@ const SEARCH_GUIDE = `# Freesound search guide
 
 ## Follow-up tools
 
-- \`freesound_get_sound\`: full metadata for one sound.
+- \`freesound_get_sound\`: full metadata for one sound (including \`packId\` when part of a pack).
+- \`freesound_get_analysis\`: AudioCommons tempo, tonality, loudness, loop, and timbre metrics.
+- \`freesound_get_pack\`: inspect a sound pack and list sounds inside it.
+- \`freesound_get_user\`: inspect a creator's profile and curated packs.
 - \`freesound_similar\`: acoustically/semantically related sounds.
 - \`freesound_download\`: preview MP3/OGG (\`hq\`/\`lq\`) or the original upload
   (\`original\`, requires \`FREESOUND_OAUTH_TOKEN\`).
 `;
 
-function parseSoundId(uri: URL): number {
+function parseNumericId(uri: URL, resourceKind: "sound" | "pack"): number {
   const match = uri.pathname.match(/^\/(\d+)\/?$/);
   if (!match) {
     throw new Error(
-      `Invalid sound resource URI "${uri.toString()}". Expected freesound://sounds/<id>.`
+      `Invalid ${resourceKind} resource URI "${uri.toString()}". Expected freesound://${resourceKind}s/<id>.`
     );
   }
-  const soundId = Number(match[1]);
-  if (!Number.isInteger(soundId) || soundId <= 0) {
-    throw new Error(`Invalid sound ID in resource URI "${uri.toString()}".`);
+  const id = Number(match[1]);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(`Invalid ${resourceKind} ID in resource URI "${uri.toString()}".`);
   }
-  return soundId;
+  return id;
 }
 
 export function registerResources(server: McpServer): void {
@@ -127,13 +131,39 @@ export function registerResources(server: McpServer): void {
       mimeType: "application/json",
     },
     async (uri) => {
-      const details = await getSound(parseSoundId(uri));
+      const details = await getSound(parseNumericId(uri, "sound"));
       return {
         contents: [
           {
             uri: uri.toString(),
             mimeType: "application/json",
             text: JSON.stringify(details, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerResource(
+    "freesound-pack-metadata",
+    new ResourceTemplate("freesound://packs/{packId}", { list: undefined }),
+    {
+      title: "Freesound Pack Metadata",
+      description:
+        "Detailed JSON metadata and first page of sounds for a Freesound pack, addressed by freesound://packs/<id>.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const pack = await getPack({
+        packId: parseNumericId(uri, "pack"),
+        includeSounds: true,
+      });
+      return {
+        contents: [
+          {
+            uri: uri.toString(),
+            mimeType: "application/json",
+            text: JSON.stringify(pack, null, 2),
           },
         ],
       };
