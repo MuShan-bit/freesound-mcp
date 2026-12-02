@@ -206,20 +206,20 @@ function buildFilterFromNormalized(input: NormalizedSearchInput): string | undef
   if (input.minTempo !== undefined || input.maxTempo !== undefined) {
     const start = input.minTempo ?? "*";
     const end = input.maxTempo ?? "*";
-    filters.push(`ac_tempo:[${start} TO ${end}]`);
+    filters.push(`bpm:[${start} TO ${end}]`);
   }
 
   const tonality = input.tonality?.trim();
   if (tonality) {
-    filters.push(`ac_tonality:${quoteFilterValue(tonality)}`);
+    filters.push(`tonality:${quoteFilterValue(tonality)}`);
   }
 
   if (input.loop !== undefined) {
-    filters.push(`ac_loop:${input.loop ? "true" : "false"}`);
+    filters.push(`loopable:${input.loop ? "true" : "false"}`);
   }
 
   if (input.singleEvent !== undefined) {
-    filters.push(`ac_single_event:${input.singleEvent ? "true" : "false"}`);
+    filters.push(`single_event:${input.singleEvent ? "true" : "false"}`);
   }
 
   if (input.isGeotagged !== undefined) {

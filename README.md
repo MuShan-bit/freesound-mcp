@@ -119,11 +119,11 @@ other MCP-compatible host.
 | `minSamplerate` | integer | — | Minimum sample rate in Hz (e.g. `44100`, `48000`) |
 | `minRating` | number | — | Minimum average rating (0-5) |
 | `minDownloads` | integer | — | Minimum download count |
-| `minTempo` | number | — | Minimum AudioCommons tempo in BPM (`ac_tempo`) |
-| `maxTempo` | number | — | Maximum AudioCommons tempo in BPM (`ac_tempo`) |
-| `tonality` | string | — | AudioCommons tonality filter (`ac_tonality`), e.g. `C major` |
-| `loop` | boolean | — | Filter for seamless loops (`ac_loop`) |
-| `singleEvent` | boolean | — | Filter for single audio events / one-shots (`ac_single_event`) |
+| `minTempo` | number | — | Minimum estimated tempo in BPM (`bpm`) |
+| `maxTempo` | number | — | Maximum estimated tempo in BPM (`bpm`) |
+| `tonality` | string | — | Musical tonality filter (`tonality`), e.g. `C major` |
+| `loop` | boolean | — | Filter for seamless loops (`loopable`) |
+| `singleEvent` | boolean | — | Filter for single audio events / one-shots (`single_event`) |
 | `isGeotagged` | boolean | — | Filter for sounds with/without geographic coordinates |
 | `rawFilter` | string | — | Raw Freesound Solr filter expression appended to structured filters |
 

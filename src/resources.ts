@@ -44,7 +44,7 @@ const SEARCH_GUIDE = `# Freesound search guide
 - \`category\`: Broad Sound Taxonomy category, for example \`Instrument samples\`.
 - \`username\`: uploader name.
 - \`channels\`, \`minSamplerate\`, \`minRating\`, \`minDownloads\`: technical and popularity filters.
-- \`minTempo\` / \`maxTempo\`, \`tonality\`, \`loop\`, \`singleEvent\`: AudioCommons acoustic filters (\`ac_tempo\`, \`ac_tonality\`, \`ac_loop\`, \`ac_single_event\`).
+- \`minTempo\` / \`maxTempo\`, \`tonality\`, \`loop\`, \`singleEvent\`: acoustic descriptor filters (\`bpm\`, \`tonality\`, \`loopable\`, \`single_event\`).
 - \`isGeotagged\`: restrict to field recordings with geographic coordinates.
 - \`rawFilter\`: advanced Freesound Solr filter expression appended to structured filters.
 

@@ -120,7 +120,7 @@ test("freesound_search forwards pagination and filters", async () => {
         assert.equal(parsed.searchParams.get("sort"), "duration_asc");
         assert.equal(
           parsed.searchParams.get("filter"),
-          "tag:birds -tag:speech channels:2 ac_tempo:[100 TO 125] ac_loop:true"
+          "tag:birds -tag:speech channels:2 bpm:[100 TO 125] loopable:true"
         );
         return jsonResponse({ count: 0, results: [] });
       },
@@ -392,7 +392,8 @@ test("freesound_get_pack, freesound_get_analysis, and freesound_get_user return 
             id: 100,
             name: "Click",
             duration: 0.2,
-            ac_analysis: { ac_single_event: true, ac_loudness: -12.5 },
+            single_event: true,
+            loudness: -12.5,
           });
         }
         if (parsed.pathname === "/apiv2/users/bob/") {

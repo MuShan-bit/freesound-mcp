@@ -1,9 +1,37 @@
 import { defaultClient, type FreesoundClient } from "./client.js";
 import { FreesoundError } from "./errors.js";
 import { getRawSound } from "./sounds.js";
-import type { RawAcAnalysis, RawSound, SoundAnalysis } from "./types.js";
+import type { RawSound, SoundAnalysis } from "./types.js";
 
-export const ANALYSIS_FIELDS = "id,name,duration,ac_analysis";
+const ANALYSIS_DESCRIPTOR_FIELDS = [
+  "bpm",
+  "bpm_confidence",
+  "tonality",
+  "tonality_confidence",
+  "note_name",
+  "note_midi",
+  "pitch",
+  "note_confidence",
+  "loudness",
+  "dynamic_range",
+  "loopable",
+  "single_event",
+  "brightness",
+  "warmth",
+  "hardness",
+  "depth",
+  "roughness",
+  "boominess",
+  "sharpness",
+  "reverbness",
+] as const;
+
+export const ANALYSIS_FIELDS = [
+  "id",
+  "name",
+  "duration",
+  ...ANALYSIS_DESCRIPTOR_FIELDS,
+].join(",");
 
 function numberOrUndefined(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -18,103 +46,117 @@ function booleanOrUndefined(value: unknown): boolean | undefined {
 }
 
 export function toSoundAnalysis(item: RawSound): SoundAnalysis {
-  const raw =
-    item.ac_analysis && typeof item.ac_analysis === "object"
-      ? (item.ac_analysis as RawAcAnalysis)
-      : undefined;
-
   const analysis: SoundAnalysis = {
     soundId: item.id,
     name: stringOrUndefined(item.name) ?? "",
     duration: numberOrUndefined(item.duration) ?? 0,
-    available: raw !== undefined && Object.keys(raw).length > 0,
+    available: false,
   };
 
-  if (!raw) {
-    return analysis;
-  }
+  let hasDescriptor = false;
 
-  const tempo = numberOrUndefined(raw.ac_tempo);
+  const tempo = numberOrUndefined(item.bpm);
   if (tempo !== undefined) {
     analysis.tempo = tempo;
+    hasDescriptor = true;
   }
-  const tempoConfidence = numberOrUndefined(raw.ac_tempo_confidence);
+  const tempoConfidence = numberOrUndefined(item.bpm_confidence);
   if (tempoConfidence !== undefined) {
     analysis.tempoConfidence = tempoConfidence;
+    hasDescriptor = true;
   }
-  const tonality = stringOrUndefined(raw.ac_tonality);
+  const tonality = stringOrUndefined(item.tonality);
   if (tonality) {
     analysis.tonality = tonality;
+    hasDescriptor = true;
   }
-  const tonalityConfidence = numberOrUndefined(raw.ac_tonality_confidence);
+  const tonalityConfidence = numberOrUndefined(item.tonality_confidence);
   if (tonalityConfidence !== undefined) {
     analysis.tonalityConfidence = tonalityConfidence;
+    hasDescriptor = true;
   }
-  const noteName = stringOrUndefined(raw.ac_note_name);
+  const noteName = stringOrUndefined(item.note_name);
   if (noteName) {
     analysis.noteName = noteName;
+    hasDescriptor = true;
   }
-  const noteMidi = numberOrUndefined(raw.ac_note_midi);
+  const noteMidi = numberOrUndefined(item.note_midi);
   if (noteMidi !== undefined) {
     analysis.noteMidi = noteMidi;
+    hasDescriptor = true;
   }
-  const noteFrequency = numberOrUndefined(raw.ac_note_frequency);
+  const noteFrequency = numberOrUndefined(item.pitch);
   if (noteFrequency !== undefined) {
     analysis.noteFrequency = noteFrequency;
+    hasDescriptor = true;
   }
-  const noteConfidence = numberOrUndefined(raw.ac_note_confidence);
+  const noteConfidence = numberOrUndefined(item.note_confidence);
   if (noteConfidence !== undefined) {
     analysis.noteConfidence = noteConfidence;
+    hasDescriptor = true;
   }
-  const loudness = numberOrUndefined(raw.ac_loudness);
+  const loudness = numberOrUndefined(item.loudness);
   if (loudness !== undefined) {
     analysis.loudness = loudness;
+    hasDescriptor = true;
   }
-  const dynamicRange = numberOrUndefined(raw.ac_dynamic_range);
+  const dynamicRange = numberOrUndefined(item.dynamic_range);
   if (dynamicRange !== undefined) {
     analysis.dynamicRange = dynamicRange;
+    hasDescriptor = true;
   }
-  const loop = booleanOrUndefined(raw.ac_loop);
+  const loop = booleanOrUndefined(item.loopable);
   if (loop !== undefined) {
     analysis.loop = loop;
+    hasDescriptor = true;
   }
-  const singleEvent = booleanOrUndefined(raw.ac_single_event);
+  const singleEvent = booleanOrUndefined(item.single_event);
   if (singleEvent !== undefined) {
     analysis.singleEvent = singleEvent;
+    hasDescriptor = true;
   }
-  const brightness = numberOrUndefined(raw.ac_brightness);
+  const brightness = numberOrUndefined(item.brightness);
   if (brightness !== undefined) {
     analysis.brightness = brightness;
+    hasDescriptor = true;
   }
-  const warmth = numberOrUndefined(raw.ac_warmth);
+  const warmth = numberOrUndefined(item.warmth);
   if (warmth !== undefined) {
     analysis.warmth = warmth;
+    hasDescriptor = true;
   }
-  const hardness = numberOrUndefined(raw.ac_hardness);
+  const hardness = numberOrUndefined(item.hardness);
   if (hardness !== undefined) {
     analysis.hardness = hardness;
+    hasDescriptor = true;
   }
-  const depth = numberOrUndefined(raw.ac_depth);
+  const depth = numberOrUndefined(item.depth);
   if (depth !== undefined) {
     analysis.depth = depth;
+    hasDescriptor = true;
   }
-  const roughness = numberOrUndefined(raw.ac_roughness);
+  const roughness = numberOrUndefined(item.roughness);
   if (roughness !== undefined) {
     analysis.roughness = roughness;
+    hasDescriptor = true;
   }
-  const boominess = numberOrUndefined(raw.ac_boominess);
+  const boominess = numberOrUndefined(item.boominess);
   if (boominess !== undefined) {
     analysis.boominess = boominess;
+    hasDescriptor = true;
   }
-  const sharpness = numberOrUndefined(raw.ac_sharpness);
+  const sharpness = numberOrUndefined(item.sharpness);
   if (sharpness !== undefined) {
     analysis.sharpness = sharpness;
+    hasDescriptor = true;
   }
-  const reverb = booleanOrUndefined(raw.ac_reverb);
+  const reverb = booleanOrUndefined(item.reverbness);
   if (reverb !== undefined) {
     analysis.reverb = reverb;
+    hasDescriptor = true;
   }
 
+  analysis.available = hasDescriptor;
   return analysis;
 }
 

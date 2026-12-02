@@ -77,10 +77,10 @@ test("buildFilter supports technical, acoustic, and raw filters", () => {
       isGeotagged: true,
       rawFilter: "bitdepth:24",
     }),
-    '-tag:speech -tag:"human voice" channels:2 samplerate:[48000 TO *] avg_rating:[4 TO *] num_downloads:[50 TO *] ac_tempo:[110 TO 130] ac_tonality:"C major" ac_loop:true ac_single_event:false is_geotagged:true bitdepth:24'
+    '-tag:speech -tag:"human voice" channels:2 samplerate:[48000 TO *] avg_rating:[4 TO *] num_downloads:[50 TO *] bpm:[110 TO 130] tonality:"C major" loopable:true single_event:false is_geotagged:true bitdepth:24'
   );
-  assert.equal(buildFilter({ query: "synth", minTempo: 90 }), "ac_tempo:[90 TO *]");
-  assert.equal(buildFilter({ query: "synth", maxTempo: 140 }), "ac_tempo:[* TO 140]");
+  assert.equal(buildFilter({ query: "synth", minTempo: 90 }), "bpm:[90 TO *]");
+  assert.equal(buildFilter({ query: "synth", maxTempo: 140 }), "bpm:[* TO 140]");
 });
 
 test("quotes only filter values that need it", () => {

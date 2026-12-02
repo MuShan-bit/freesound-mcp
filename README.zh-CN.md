@@ -104,11 +104,11 @@ Freesound-MCP 采用标准 stdio 通信、无需外部数据库、以单个 Node
 | `minSamplerate` | integer | — | 最低采样率（Hz，例如 `44100`、`48000`） |
 | `minRating` | number | — | 最低平均评分（0-5） |
 | `minDownloads` | integer | — | 最低下载次数 |
-| `minTempo` | number | — | AudioCommons 最低预估速度 BPM（`ac_tempo`） |
-| `maxTempo` | number | — | AudioCommons 最高预估速度 BPM（`ac_tempo`） |
-| `tonality` | string | — | AudioCommons 调性过滤（`ac_tonality`），例如 `C major`、`A minor` |
-| `loop` | boolean | — | 筛选是否可无缝循环（`ac_loop`） |
-| `singleEvent` | boolean | — | 筛选单次触发音效 / One-shot（`ac_single_event`） |
+| `minTempo` | number | — | 最低预估速度 BPM（`bpm`） |
+| `maxTempo` | number | — | 最高预估速度 BPM（`bpm`） |
+| `tonality` | string | — | 调性过滤（`tonality`），例如 `C major`、`A minor` |
+| `loop` | boolean | — | 筛选是否可无缝循环（`loopable`） |
+| `singleEvent` | boolean | — | 筛选单次触发音效 / One-shot（`single_event`） |
 | `isGeotagged` | boolean | — | 筛选是否包含地理坐标（实地采样） |
 | `rawFilter` | string | — | 高级自定义 Freesound Solr 过滤表达式（追加到结构化过滤条件后） |
 

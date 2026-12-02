@@ -85,30 +85,6 @@ export interface SoundDetails {
   genAiPreference?: string;
 }
 
-export interface RawAcAnalysis {
-  ac_tempo?: number;
-  ac_tempo_confidence?: number;
-  ac_tonality?: string;
-  ac_tonality_confidence?: number;
-  ac_note_name?: string;
-  ac_note_midi?: number;
-  ac_note_frequency?: number;
-  ac_note_confidence?: number;
-  ac_loudness?: number;
-  ac_dynamic_range?: number;
-  ac_loop?: boolean;
-  ac_single_event?: boolean;
-  ac_brightness?: number;
-  ac_warmth?: number;
-  ac_hardness?: number;
-  ac_depth?: number;
-  ac_roughness?: number;
-  ac_boominess?: number;
-  ac_sharpness?: number;
-  ac_reverb?: boolean;
-  [key: string]: unknown;
-}
-
 export interface SoundAnalysis {
   soundId: number;
   name: string;
@@ -269,7 +245,26 @@ export interface RawSound {
   subcategory?: string;
   pack?: string;
   gen_ai_preference?: string;
-  ac_analysis?: RawAcAnalysis | null;
+  bpm?: number | null;
+  bpm_confidence?: number | null;
+  tonality?: string | null;
+  tonality_confidence?: number | null;
+  note_name?: string | null;
+  note_midi?: number | null;
+  pitch?: number | null;
+  note_confidence?: number | null;
+  loudness?: number | null;
+  dynamic_range?: number | null;
+  loopable?: boolean | null;
+  single_event?: boolean | null;
+  brightness?: number | null;
+  warmth?: number | null;
+  hardness?: number | null;
+  depth?: number | null;
+  roughness?: number | null;
+  boominess?: number | null;
+  sharpness?: number | null;
+  reverbness?: boolean | null;
   score?: number;
   [key: string]: unknown;
 }

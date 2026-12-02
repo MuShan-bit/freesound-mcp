@@ -146,8 +146,8 @@ const SOUND_ANALYSIS_SHAPE = {
   duration: z.number().describe("Sound duration in seconds"),
   available: z
     .boolean()
-    .describe("Whether Freesound has AudioCommons analysis data for this sound"),
-  tempo: z.number().optional().describe("Estimated tempo in BPM (ac_tempo)"),
+    .describe("Whether Freesound has audio analysis descriptors for this sound"),
+  tempo: z.number().optional().describe("Estimated tempo in BPM (bpm)"),
   tempoConfidence: z
     .number()
     .optional()
@@ -159,7 +159,10 @@ const SOUND_ANALYSIS_SHAPE = {
     .describe("Confidence score for tonality estimation"),
   noteName: z.string().optional().describe("Dominant musical note name"),
   noteMidi: z.number().optional().describe("Dominant note MIDI number"),
-  noteFrequency: z.number().optional().describe("Dominant note frequency in Hz"),
+  noteFrequency: z
+    .number()
+    .optional()
+    .describe("Mean fundamental frequency (pitch) in Hz"),
   noteConfidence: z.number().optional().describe("Confidence score for note estimation"),
   loudness: z.number().optional().describe("Integrated loudness in LUFS"),
   dynamicRange: z.number().optional().describe("Dynamic range in dB"),
@@ -353,26 +356,26 @@ export function createServer(): McpServer {
           .number()
           .nonnegative()
           .optional()
-          .describe("Minimum AudioCommons estimated tempo in BPM (ac_tempo)"),
+          .describe("Minimum estimated tempo in BPM (bpm)"),
         maxTempo: z
           .number()
           .positive()
           .optional()
-          .describe("Maximum AudioCommons estimated tempo in BPM (ac_tempo)"),
+          .describe("Maximum estimated tempo in BPM (bpm)"),
         tonality: z
           .string()
           .optional()
           .describe(
-            "AudioCommons tonality filter (ac_tonality), e.g. 'C major' or 'A minor'"
+            "Musical tonality filter (tonality), e.g. 'C major' or 'A minor'"
           ),
         loop: z
           .boolean()
           .optional()
-          .describe("Filter for seamless loops (ac_loop)"),
+          .describe("Filter for seamless loops (loopable)"),
         singleEvent: z
           .boolean()
           .optional()
-          .describe("Filter for single audio events / one-shots (ac_single_event)"),
+          .describe("Filter for single audio events / one-shots (single_event)"),
         isGeotagged: z
           .boolean()
           .optional()
