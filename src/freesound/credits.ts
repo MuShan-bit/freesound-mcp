@@ -136,27 +136,67 @@ export async function readAttributionManifest(
   }
 }
 
-function mergeEntries(
+function mergeMetadata(
+  base: AttributionEntry,
+  update: AttributionEntry
+): AttributionEntry {
+  return {
+    ...base,
+    name: update.name || base.name,
+    username: update.username || base.username,
+    license: update.license || base.license,
+    url: update.url || base.url,
+    ...(update.fileName ? { fileName: update.fileName } : {}),
+    ...(update.quality ? { quality: update.quality } : {}),
+    ...(update.format ? { format: update.format } : {}),
+    ...(update.downloadedAt ? { downloadedAt: update.downloadedAt } : {}),
+  };
+}
+
+export function mergeEntries(
   existing: AttributionEntry[],
   incoming: AttributionEntry[]
 ): AttributionEntry[] {
   const byKey = new Map<string, AttributionEntry>();
 
+  const applyEntry = (entry: AttributionEntry): void => {
+    const bareKey = String(entry.soundId);
+    if (entry.fileName) {
+      const fileKey = `${entry.soundId}:${entry.fileName}`;
+      const priorBare = byKey.get(bareKey);
+      if (priorBare) {
+        byKey.delete(bareKey);
+      }
+      const priorFile = byKey.get(fileKey) ?? priorBare;
+      byKey.set(fileKey, priorFile ? mergeMetadata(priorFile, entry) : entry);
+      return;
+    }
+
+    const prefix = `${entry.soundId}:`;
+    const matchingFileKeys: string[] = [];
+    for (const key of byKey.keys()) {
+      if (key.startsWith(prefix)) {
+        matchingFileKeys.push(key);
+      }
+    }
+    if (matchingFileKeys.length > 0) {
+      for (const key of matchingFileKeys) {
+        const current = byKey.get(key)!;
+        byKey.set(key, mergeMetadata(current, entry));
+      }
+      return;
+    }
+
+    const priorBare = byKey.get(bareKey);
+    byKey.set(bareKey, priorBare ? mergeMetadata(priorBare, entry) : entry);
+  };
+
   for (const entry of existing) {
-    const key = entry.fileName
-      ? `${entry.soundId}:${entry.fileName}`
-      : String(entry.soundId);
-    byKey.set(key, entry);
+    applyEntry(entry);
   }
 
   for (const entry of incoming) {
-    const key = entry.fileName
-      ? `${entry.soundId}:${entry.fileName}`
-      : String(entry.soundId);
-    if (entry.fileName) {
-      byKey.delete(String(entry.soundId));
-    }
-    byKey.set(key, entry);
+    applyEntry(entry);
   }
 
   return [...byKey.values()].sort(

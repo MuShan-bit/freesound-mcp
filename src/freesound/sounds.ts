@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { defaultClient, type FreesoundClient } from "./client.js";
 import {
   isNonCommercialLicense,
+  mergeEntries,
   readAttributionManifest,
   recordAttribution,
   renderCreditsMarkdown,
@@ -829,10 +830,8 @@ export async function generateCredits(
     };
   }
 
-  let entries = fetchedEntries;
-  if (!hasSoundIds && directory) {
-    entries = await readAttributionManifest(directory);
-  }
+  const existing = directory ? await readAttributionManifest(directory) : [];
+  const entries = mergeEntries(existing, fetchedEntries);
   const markdown = renderCreditsMarkdown(entries);
   return {
     entries,
