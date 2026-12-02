@@ -454,6 +454,15 @@ function parsePositiveIntEnv(name: string): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+function parseNonNegativeIntEnv(name: string): number | undefined {
+  const raw = process.env[name]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
 function createScopedAbort(
   parentSignal: AbortSignal | undefined,
   timeoutMs: number | undefined
@@ -785,6 +794,34 @@ export async function downloadSound(
 const MAX_BATCH_SIZE = 25;
 const MAX_BATCH_CONCURRENCY = 5;
 const DEFAULT_BATCH_CONCURRENCY = 3;
+export const DEFAULT_BATCH_TIMEOUT_MS = 45_000;
+
+/**
+ * Resolve the effective soft deadline for a batch download.
+ *
+ * Explicit `timeoutMs` wins; otherwise `FREESOUND_BATCH_TIMEOUT_MS` is honoured
+ * (`0` explicitly disables the default deadline); otherwise falls back to
+ * {@link DEFAULT_BATCH_TIMEOUT_MS} (45 s) so default MCP calls return partial
+ * results cleanly before typical 60 s client timeouts (-32001).
+ */
+export function resolveBatchTimeoutMs(
+  requestedTimeoutMs?: number
+): number | undefined {
+  if (requestedTimeoutMs !== undefined) {
+    if (!Number.isInteger(requestedTimeoutMs) || requestedTimeoutMs <= 0) {
+      throw new FreesoundError("timeoutMs must be a positive integer in milliseconds.", {
+        code: "INVALID_INPUT",
+      });
+    }
+    return requestedTimeoutMs;
+  }
+
+  const envValue = parseNonNegativeIntEnv("FREESOUND_BATCH_TIMEOUT_MS");
+  if (envValue !== undefined) {
+    return envValue === 0 ? undefined : envValue;
+  }
+  return DEFAULT_BATCH_TIMEOUT_MS;
+}
 
 export async function batchDownloadSounds(
   input: BatchDownloadInput,
@@ -826,17 +863,9 @@ export async function batchDownloadSounds(
     );
   }
 
-  const requestedTimeoutMs = input.timeoutMs ?? options.batchTimeoutMs;
-  if (
-    requestedTimeoutMs !== undefined &&
-    (!Number.isInteger(requestedTimeoutMs) || requestedTimeoutMs <= 0)
-  ) {
-    throw new FreesoundError("timeoutMs must be a positive integer in milliseconds.", {
-      code: "INVALID_INPUT",
-    });
-  }
-  const batchTimeoutMs =
-    requestedTimeoutMs ?? parsePositiveIntEnv("FREESOUND_BATCH_TIMEOUT_MS");
+  const batchTimeoutMs = resolveBatchTimeoutMs(
+    input.timeoutMs ?? options.batchTimeoutMs
+  );
 
   const directory = resolveDownloadDir(input.downloadDir);
   const scope = createScopedAbort(options.signal, batchTimeoutMs);

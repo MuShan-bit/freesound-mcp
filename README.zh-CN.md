@@ -210,7 +210,7 @@ Freesound-MCP 采用标准 stdio 通信、无需外部数据库、以单个 Node
 | `conflictStrategy` | string | `overwrite` | 同名文件冲突策略：`overwrite`、`skip` 或 `rename` |
 | `concurrency` | integer | `3` | 最大并发下载数（1-5） |
 | `writeAttribution` | boolean | `true` | 是否自动生成/更新 `CREDITS.md` 与 `freesound-manifest.json` |
-| `timeoutMs` | integer | — | 可选的批次总超时上限（毫秒）；到期后自动取消未完成传输、清理 `.part` 临时文件并返回已完成/失败明细以便安全重试 |
+| `timeoutMs` | integer | `45000` | 批次软超时上限（毫秒，默认取 `FREESOUND_BATCH_TIMEOUT_MS` 或 `45000`，低于常见 60 秒客户端超时）；到期后自动取消未完成传输、清理 `.part` 临时文件并返回已完成/失败明细以便安全重试 |
 
 ### `freesound_generate_credits`
 
@@ -291,7 +291,7 @@ npm run build
 | `FREESOUND_DOWNLOAD_DIR` | 否 | `~/.freesound-mcp/downloads` | 默认音频保存目录 |
 | `FREESOUND_TIMEOUT_MS` | 否 | `20000` | 单次请求超时时间（毫秒） |
 | `FREESOUND_DOWNLOAD_TIMEOUT_MS` | 否 | — | 可选的单文件下载超时时间（毫秒，覆盖请求与流式写盘） |
-| `FREESOUND_BATCH_TIMEOUT_MS` | 否 | — | 可选的 `freesound_batch_download` 默认批次总超时上限（毫秒） |
+| `FREESOUND_BATCH_TIMEOUT_MS` | 否 | `45000` | `freesound_batch_download` 默认批次软超时上限（毫秒，设为 `0` 可关闭默认上限） |
 | `FREESOUND_MAX_RETRIES` | 否 | `2` | 遇到 429 / 5xx / 超时 / 网络波动时的最大重试次数（0-5） |
 | `FREESOUND_RETRY_BASE_MS` | 否 | `500` | 指数退避重试的基础等待时间（毫秒） |
 | `FREESOUND_CACHE_TTL_MS` | 否 | `60000` | 只读 JSON GET 请求的内存缓存过期时间（毫秒，`0` 表示关闭缓存） |

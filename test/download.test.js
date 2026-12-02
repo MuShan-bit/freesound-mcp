@@ -7,8 +7,10 @@ import { FreesoundClient } from "../build/freesound/client.js";
 import {
   batchDownloadSounds,
   buildDownloadFilename,
+  DEFAULT_BATCH_TIMEOUT_MS,
   downloadSound,
   pickPreviewUrl,
+  resolveBatchTimeoutMs,
   resolveDownloadDir,
   sanitizeFilename,
 } from "../build/freesound/sounds.js";
@@ -656,6 +658,116 @@ test("batchDownloadSounds handles soft timeoutMs cleanly: keeps finished files, 
     assert.equal(retry.skipped, 1);
     assert.equal(retry.failed, 0);
   } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("resolveBatchTimeoutMs defaults to 45s, supports FREESOUND_BATCH_TIMEOUT_MS override/disable, and validates explicit values", () => {
+  const restoreEnv = deleteEnv("FREESOUND_BATCH_TIMEOUT_MS");
+  try {
+    assert.equal(DEFAULT_BATCH_TIMEOUT_MS, 45_000);
+    assert.equal(resolveBatchTimeoutMs(), 45_000);
+    assert.equal(resolveBatchTimeoutMs(12_000), 12_000);
+
+    const restoreCustom = setEnv("FREESOUND_BATCH_TIMEOUT_MS", "20000");
+    try {
+      assert.equal(resolveBatchTimeoutMs(), 20_000);
+      assert.equal(resolveBatchTimeoutMs(5_000), 5_000);
+    } finally {
+      restoreCustom();
+    }
+
+    const restoreZero = setEnv("FREESOUND_BATCH_TIMEOUT_MS", "0");
+    try {
+      assert.equal(resolveBatchTimeoutMs(), undefined);
+      assert.equal(resolveBatchTimeoutMs(5_000), 5_000);
+    } finally {
+      restoreZero();
+    }
+
+    for (const invalid of ["-10", "abc", "12.5"]) {
+      const restoreInvalid = setEnv("FREESOUND_BATCH_TIMEOUT_MS", invalid);
+      try {
+        assert.equal(resolveBatchTimeoutMs(), 45_000);
+      } finally {
+        restoreInvalid();
+      }
+    }
+
+    for (const badExplicit of [0, -1, 1.5, Number.NaN]) {
+      assert.throws(() => resolveBatchTimeoutMs(badExplicit), {
+        code: "INVALID_INPUT",
+      });
+    }
+  } finally {
+    restoreEnv();
+  }
+});
+
+test("batchDownloadSounds without explicit timeoutMs uses FREESOUND_BATCH_TIMEOUT_MS and returns partial results cleanly", async () => {
+  const directory = createTempDir();
+  const restoreEnv = setEnv("FREESOUND_BATCH_TIMEOUT_MS", "80");
+  try {
+    const client = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      maxRetries: 0,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/1/") {
+          return jsonResponse({
+            id: 1,
+            name: "Quick Sound",
+            username: "alice",
+            license: "Creative Commons 0",
+            url: "https://freesound.org/s/1/",
+            previews: { "preview-hq-mp3": "https://cdn.example/1.mp3" },
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/2/") {
+          return jsonResponse({
+            id: 2,
+            name: "Slow Sound",
+            username: "bob",
+            license: "Attribution",
+            url: "https://freesound.org/s/2/",
+            previews: { "preview-hq-mp3": "https://cdn.example/2.mp3" },
+          });
+        }
+        if (url === "https://cdn.example/1.mp3") {
+          return bytesResponse(AUDIO);
+        }
+        if (url === "https://cdn.example/2.mp3") {
+          return createSlowAudioResponse(45, 20);
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const result = await batchDownloadSounds(
+      {
+        soundIds: [1, 2],
+        quality: "hq",
+        downloadDir: directory,
+        concurrency: 1,
+      },
+      client
+    );
+
+    assert.equal(result.timedOut, true);
+    assert.equal(result.total, 2);
+    assert.equal(result.succeeded, 1);
+    assert.equal(result.failed, 1);
+    assert.equal(result.results[0].soundId, 1);
+    assert.equal(result.errors[0].soundId, 2);
+    assert.match(result.errors[0].error, /timed out after 80ms/i);
+    assert.equal(result.creditsPath, join(directory, "CREDITS.md"));
+    assert.deepEqual(
+      readdirSync(directory).filter((name) => name.endsWith(".part")),
+      []
+    );
+  } finally {
+    restoreEnv();
     removeTempDir(directory);
   }
 });

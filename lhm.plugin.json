@@ -845,7 +845,7 @@
     {
       "name": "freesound_batch_download",
       "title": "Freesound Batch Download",
-      "description": "Download multiple Freesound sounds (up to 25 per call) with bounded concurrency and per-item error isolation. Automatically generates CREDITS.md and freesound-manifest.json in the download directory by default.",
+      "description": "Download multiple Freesound sounds (up to 25 per call) with bounded concurrency and per-item error isolation. Automatically generates CREDITS.md and freesound-manifest.json in the download directory by default. Uses a safe 45s default soft deadline (overridable via timeoutMs or FREESOUND_BATCH_TIMEOUT_MS) to return partial results cleanly before typical 60s MCP client timeouts; set timeoutMs below your client's timeout if shorter, and resume with conflictStrategy='skip'.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -906,7 +906,7 @@
             "type": "boolean"
           },
           "timeoutMs": {
-            "description": "Optional overall deadline in ms for the batch; cleanly cancels remaining transfers, removes temporary .part files, and returns partial results for safe retry",
+            "description": "Overall soft deadline in ms for the batch (defaults to FREESOUND_BATCH_TIMEOUT_MS or 45000ms to finish cleanly before typical 60s MCP client timeouts); cleanly cancels remaining transfers, removes temporary .part files, and returns partial results for safe retry",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991

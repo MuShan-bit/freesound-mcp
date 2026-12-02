@@ -240,7 +240,7 @@ Returns `filePath`, `soundId`, `name`, `quality`, `format`, `bytes`,
 | `conflictStrategy` | string | `overwrite` | Existing file behavior: `overwrite`, `skip`, or `rename` |
 | `concurrency` | integer | `3` | Maximum concurrent downloads (1-5) |
 | `writeAttribution` | boolean | `true` | Generate/update `CREDITS.md` and `freesound-manifest.json` |
-| `timeoutMs` | integer | — | Optional overall batch deadline in ms; aborts remaining transfers, deletes `.part` temp files, and returns partial results for safe retry |
+| `timeoutMs` | integer | `45000` | Overall soft batch deadline in ms (defaults to `FREESOUND_BATCH_TIMEOUT_MS` or `45000` to finish cleanly before typical 60 s MCP client timeouts); aborts remaining transfers, deletes `.part` temp files, and returns partial results for safe retry |
 
 ### `freesound_generate_credits`
 
@@ -327,7 +327,7 @@ npm run build
 | `FREESOUND_DOWNLOAD_DIR` | No | `~/.freesound-mcp/downloads` | Default download directory |
 | `FREESOUND_TIMEOUT_MS` | No | `20000` | Per-request timeout in milliseconds |
 | `FREESOUND_DOWNLOAD_TIMEOUT_MS` | No | — | Optional per-file download timeout in milliseconds (covers fetch and stream write) |
-| `FREESOUND_BATCH_TIMEOUT_MS` | No | — | Optional default overall deadline in milliseconds for `freesound_batch_download` |
+| `FREESOUND_BATCH_TIMEOUT_MS` | No | `45000` | Default overall soft deadline in milliseconds for `freesound_batch_download` (set `0` to disable) |
 | `FREESOUND_MAX_RETRIES` | No | `2` | Retries for 429/5xx, timeouts, and network errors (0-5) |
 | `FREESOUND_RETRY_BASE_MS` | No | `500` | Base delay for exponential backoff |
 | `FREESOUND_CACHE_TTL_MS` | No | `60000` | In-memory TTL for read-only JSON GET cache (`0` disables caching) |
