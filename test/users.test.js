@@ -88,3 +88,80 @@ test("getUser rejects blank or path-like usernames", async () => {
     });
   }
 });
+
+test("getUser encodes usernames, falls back across avatar sizes, and validates responses & errors", async () => {
+  const seenPaths = [];
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      seenPaths.push(parsed.pathname);
+      if (parsed.pathname === "/apiv2/users/john%20doe/") {
+        return jsonResponse({
+          username: "john doe",
+          avatar: { small: "https://cdn.example/small.png" },
+        });
+      }
+      if (parsed.pathname === "/apiv2/users/john%20doe/packs/") {
+        return jsonResponse({ count: 0, results: [] });
+      }
+      if (parsed.pathname === "/apiv2/users/missing/") {
+        return jsonResponse({ detail: "Not found" }, { status: 404 });
+      }
+      if (parsed.pathname === "/apiv2/users/malformed/") {
+        return jsonResponse({ num_sounds: 1 });
+      }
+      if (parsed.pathname === "/apiv2/users/badpacks/") {
+        return jsonResponse({ username: "badpacks" });
+      }
+      if (parsed.pathname === "/apiv2/users/badpacks/packs/") {
+        return jsonResponse({ results: null });
+      }
+      return new Response("", { status: 404 });
+    },
+  });
+
+  const user = await getUser({ username: "  john doe  " }, client);
+  assert.equal(user.username, "john doe");
+  assert.equal(user.avatarUrl, "https://cdn.example/small.png");
+  assert.equal(user.packs.count, 0);
+  assert.deepEqual(seenPaths, [
+    "/apiv2/users/john%20doe/",
+    "/apiv2/users/john%20doe/packs/",
+  ]);
+
+  // Invalid pagination when includePacks is true
+  await assert.rejects(
+    getUser({ username: "john doe", page: 0 }, client),
+    (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      return true;
+    }
+  );
+
+  // Upstream 404, malformed user, and malformed packs list
+  await assert.rejects(getUser({ username: "missing" }, client), (error) => {
+    assert.equal(error.code, "NOT_FOUND");
+    return true;
+  });
+  await assert.rejects(getUser({ username: "malformed" }, client), (error) => {
+    assert.equal(error.code, "INVALID_RESPONSE");
+    return true;
+  });
+  await assert.rejects(getUser({ username: "badpacks" }, client), (error) => {
+    assert.equal(error.code, "INVALID_RESPONSE");
+    return true;
+  });
+
+  // Pre-aborted signal
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    getUser({ username: "john doe" }, client, { signal: controller.signal }),
+    (error) => {
+      assert.equal(error.code, "ABORTED");
+      return true;
+    }
+  );
+});

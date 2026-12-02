@@ -495,3 +495,111 @@ test("propagates AbortSignal cancellation immediately without retrying", async (
   assert.equal(retryCalls, 1);
   assert.ok(Date.now() - started < 1_000, "should abort retry sleep promptly");
 });
+
+test("maps 403, 400 (error/text), missing OAuth token, and auth=none accurately", async () => {
+  const prevOauth = process.env.FREESOUND_OAUTH_TOKEN;
+  delete process.env.FREESOUND_OAUTH_TOKEN;
+  try {
+    const noOauthClient = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+    });
+    await assert.rejects(
+      noOauthClient.fetch("/sounds/1/download/", { auth: "oauth" }),
+      isFreesoundError("MISSING_OAUTH_TOKEN")
+    );
+  } finally {
+    if (prevOauth !== undefined) {
+      process.env.FREESOUND_OAUTH_TOKEN = prevOauth;
+    }
+  }
+
+  let capturedHeaders;
+  let calls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 99,
+    fetchImpl: async (url, init) => {
+      calls += 1;
+      capturedHeaders = init.headers;
+      if (url.includes("/forbidden")) {
+        return jsonResponse({ detail: "OAuth required" }, { status: 403 });
+      }
+      if (url.includes("/bad-json-error")) {
+        return jsonResponse({ error: "undefined field: ac_tempo" }, { status: 400 });
+      }
+      if (url.includes("/bad-text")) {
+        return new Response("X".repeat(500), { status: 400 });
+      }
+      return jsonResponse({ ok: true });
+    },
+  });
+
+  // maxRetries is clamped to 5
+  assert.equal(client.maxRetries, 5);
+
+  // auth: "none" omits Authorization header
+  await client.fetch("https://cdn.example/preview.mp3", { auth: "none" });
+  assert.equal("Authorization" in capturedHeaders, false);
+
+  // 403 is not retried
+  calls = 0;
+  await assert.rejects(client.getJson("/forbidden"), (error) => {
+    assert.equal(error.code, "FORBIDDEN");
+    assert.equal(error.status, 403);
+    assert.equal(error.retryable, false);
+    return true;
+  });
+  assert.equal(calls, 1);
+
+  // 400 extracts JSON error field and truncates long raw text responses
+  await assert.rejects(client.getJson("/bad-json-error"), (error) => {
+    assert.equal(error.code, "API_ERROR");
+    assert.equal(error.status, 400);
+    assert.match(error.message, /undefined field: ac_tempo/);
+    return true;
+  });
+  await assert.rejects(client.getJson("/bad-text"), (error) => {
+    assert.equal(error.code, "API_ERROR");
+    assert.ok(error.message.length < 400);
+    return true;
+  });
+});
+
+test("clamps Retry-After delays, handles past dates, and supports clearCache()", async () => {
+  const past = new Date(Date.now() - 60_000).toUTCString();
+  assert.equal(parseRetryAfter(past), 0);
+
+  const sleeps = [];
+  let calls = 0;
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 1,
+    cacheTtlMs: 60_000,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response("", {
+          status: 429,
+          headers: { "retry-after": "600" },
+        });
+      }
+      return jsonResponse({ calls });
+    },
+  });
+
+  const first = await client.getJson("/sounds/1/");
+  assert.deepEqual(first, { calls: 2 });
+  assert.deepEqual(sleeps, [10_000]);
+  assert.equal(client.cacheSize, 1);
+
+  client.clearCache();
+  assert.equal(client.cacheSize, 0);
+  const second = await client.getJson("/sounds/1/");
+  assert.deepEqual(second, { calls: 3 });
+});

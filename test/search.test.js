@@ -285,3 +285,55 @@ test("searchSounds rejects malformed payloads", async () => {
     return true;
   });
 });
+
+test("validates boundary filter values, whitespace trimming, non-finite rejections, and preview fallback order", () => {
+  // Valid inclusive boundaries: 0 duration/tempo/downloads, equal min/max, channels 1 & 8, pageSize 1 & 150
+  const boundaryParams = buildSearchParams({
+    query: "   ",
+    page: 1,
+    pageSize: 150,
+    minDuration: 0,
+    maxDuration: 10,
+    channels: 1,
+    minDownloads: 0,
+    minTempo: 0,
+    maxTempo: 120,
+    tags: ["  rain  ", "", "   "],
+    excludeTags: ["  voice  ", "  "],
+  });
+  assert.equal(boundaryParams.get("query"), "");
+  assert.equal(boundaryParams.get("page_size"), "150");
+  assert.equal(
+    boundaryParams.get("filter"),
+    "duration:[0 TO 10] tag:rain -tag:voice channels:1 num_downloads:[0 TO *] bpm:[0 TO 120]"
+  );
+
+  assert.equal(
+    buildFilter({
+      query: "",
+      minDuration: 5,
+      maxDuration: 5,
+      minTempo: 120,
+      maxTempo: 120,
+      channels: 8,
+    }),
+    "duration:[5 TO 5] channels:8 bpm:[120 TO 120]"
+  );
+
+  // Non-finite and fractional boundary rejections
+  for (const invalidInput of [
+    { query: "rain", minDuration: Number.NaN },
+    { query: "rain", maxDuration: Number.POSITIVE_INFINITY },
+    { query: "rain", channels: 1.5 },
+    { query: "rain", minSamplerate: 44100.5 },
+    { query: "rain", minRating: Number.NaN },
+    { query: "rain", minDownloads: 1.5 },
+    { query: "rain", minTempo: Number.NaN },
+    { query: "rain", maxTempo: Number.POSITIVE_INFINITY },
+  ]) {
+    assert.throws(() => buildSearchParams(invalidInput), (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      return true;
+    });
+  }
+});

@@ -740,3 +740,127 @@ test("batchDownloadSounds aborts cleanly on external signal, reports progress, a
     removeTempDir(directory);
   }
 });
+
+test("downloadSound validates previewFormat/conflictStrategy/timeoutMs, empty body, overwrite, skip+attribution, and content-type fallback", async () => {
+  const directory = createTempDir();
+  const restoreOauth = setEnv("FREESOUND_OAUTH_TOKEN", "oauth-token");
+  try {
+    const client = new FreesoundClient({ apiKey: "key" });
+    for (const [input, options] of [
+      [{ soundId: 1, previewFormat: "wav" }, {}],
+      [{ soundId: 1, conflictStrategy: "append" }, {}],
+      [{ soundId: 1 }, { timeoutMs: 0 }],
+      [{ soundId: 1 }, { timeoutMs: -10 }],
+    ]) {
+      await assert.rejects(downloadSound(input, client, options), (error) => {
+        assert.equal(error.code, "INVALID_INPUT");
+        return true;
+      });
+    }
+
+    // Empty response body fails cleanly
+    const emptyBodyClient = makeClient(
+      {
+        id: 10,
+        name: "Empty",
+        previews: { "preview-lq-mp3": "https://cdn.example/empty.mp3" },
+      },
+      async () => new Response(null, { status: 200 })
+    );
+    await assert.rejects(
+      downloadSound({ soundId: 10, downloadDir: directory }, emptyBodyClient),
+      (error) => {
+        assert.equal(error.code, "DOWNLOAD_FAILED");
+        return true;
+      }
+    );
+
+    // Original download infers format from Content-Type when sound.type is absent
+    const flacClient = makeClient(
+      {
+        id: 11,
+        name: "Studio Loop",
+        username: "eve",
+        license: "Attribution",
+        url: "https://freesound.org/s/11/",
+        download: "https://freesound.org/apiv2/sounds/11/download/",
+      },
+      async (url) => {
+        if (url === "https://freesound.org/apiv2/sounds/11/download/") {
+          return new Response(new Uint8Array([10, 20, 30]), {
+            status: 200,
+            headers: { "content-type": "audio/x-flac; charset=binary" },
+          });
+        }
+        return new Response("", { status: 404 });
+      }
+    );
+    const flac = await downloadSound(
+      { soundId: 11, quality: "original", downloadDir: directory },
+      flacClient
+    );
+    assert.equal(flac.format, "flac");
+    assert.equal(flac.filePath, join(directory, "11_studio-loop_original.flac"));
+
+    // conflictStrategy: "skip" + writeAttribution records credits without re-fetching CDN
+    let cdnCalls = 0;
+    const skipClient = makeClient(
+      {
+        id: 12,
+        name: "Chime",
+        username: "frank",
+        license: "Creative Commons 0",
+        url: "https://freesound.org/s/12/",
+        previews: { "preview-lq-mp3": "https://cdn.example/12-lq.mp3" },
+      },
+      async () => {
+        cdnCalls += 1;
+        return bytesResponse(new Uint8Array([1, 2, 3, 4]));
+      }
+    );
+    await downloadSound(
+      { soundId: 12, downloadDir: directory, writeAttribution: false },
+      skipClient
+    );
+    assert.equal(cdnCalls, 1);
+
+    const skippedWithCredits = await downloadSound(
+      {
+        soundId: 12,
+        downloadDir: directory,
+        conflictStrategy: "skip",
+        writeAttribution: true,
+      },
+      skipClient
+    );
+    assert.equal(skippedWithCredits.skipped, true);
+    assert.equal(cdnCalls, 1);
+    assert.equal(skippedWithCredits.creditsPath, join(directory, "CREDITS.md"));
+
+    // Overwrite replaces existing file contents cleanly
+    const overwriteClient = makeClient(
+      {
+        id: 12,
+        name: "Chime",
+        previews: { "preview-lq-mp3": "https://cdn.example/12-lq.mp3" },
+      },
+      async () => bytesResponse(new Uint8Array([9, 9, 9, 9, 9, 9]))
+    );
+    const overwritten = await downloadSound(
+      { soundId: 12, downloadDir: directory, conflictStrategy: "overwrite" },
+      overwriteClient
+    );
+    assert.equal(overwritten.bytes, 6);
+    assert.deepEqual(
+      new Uint8Array(readFileSync(overwritten.filePath)),
+      new Uint8Array([9, 9, 9, 9, 9, 9])
+    );
+
+    // resolveDownloadDir edge cases: bare ~ and whitespace fallback
+    assert.equal(resolveDownloadDir("~"), homedir());
+    assert.equal(resolveDownloadDir("   "), join(homedir(), ".freesound-mcp", "downloads"));
+  } finally {
+    removeTempDir(directory);
+    restoreOauth();
+  }
+});

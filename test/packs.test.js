@@ -106,3 +106,65 @@ test("getPack validates packId and rejects malformed responses", async () => {
     return true;
   });
 });
+
+test("parsePackIdFromUrl and getPack handle boundary IDs, pagination errors, and partial failures", async () => {
+  assert.equal(parsePackIdFromUrl("https://freesound.org/apiv2/packs/0/"), undefined);
+  assert.equal(parsePackIdFromUrl("https://freesound.org/apiv2/packs/abc/"), undefined);
+  assert.equal(parsePackIdFromUrl(""), undefined);
+
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/apiv2/packs/404/") {
+        return jsonResponse({ detail: "Not found" }, { status: 404 });
+      }
+      if (parsed.pathname === "/apiv2/packs/50/") {
+        return jsonResponse({ id: 50, name: null, username: null, num_sounds: null });
+      }
+      if (parsed.pathname === "/apiv2/packs/50/sounds/") {
+        return jsonResponse({ results: "bad" });
+      }
+      return new Response("", { status: 404 });
+    },
+  });
+
+  // Invalid packId and pagination inputs
+  for (const badInput of [
+    { packId: -1 },
+    { packId: 1.5 },
+    { packId: Number.NaN },
+    { packId: 50, includeSounds: true, page: 0 },
+    { packId: 50, includeSounds: true, pageSize: 151 },
+  ]) {
+    await assert.rejects(getPack(badInput, client), (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      return true;
+    });
+  }
+
+  // Null optional fields normalize cleanly when includeSounds is false
+  const minimal = await getPack({ packId: 50, includeSounds: false }, client);
+  assert.deepEqual(minimal, { id: 50, name: "", username: "", numSounds: 0 });
+
+  // Upstream 404 maps to NOT_FOUND
+  await assert.rejects(getPack({ packId: 404 }, client), (error) => {
+    assert.equal(error.code, "NOT_FOUND");
+    return true;
+  });
+
+  // Malformed pack sounds payload maps to INVALID_RESPONSE
+  await assert.rejects(getPack({ packId: 50, includeSounds: true }, client), (error) => {
+    assert.equal(error.code, "INVALID_RESPONSE");
+    return true;
+  });
+
+  // Pre-aborted signal rejects with ABORTED
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(getPack({ packId: 50 }, client, { signal: controller.signal }), (error) => {
+    assert.equal(error.code, "ABORTED");
+    return true;
+  });
+});

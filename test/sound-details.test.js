@@ -185,3 +185,53 @@ test("getSound rejects malformed responses", async () => {
     return true;
   });
 });
+
+test("getSound handles image fallbacks, non-string tags, unparseable pack URLs, 404, and abort", async () => {
+  const client = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/apiv2/sounds/77/") {
+        return jsonResponse({
+          id: 77,
+          name: "Mixed",
+          tags: ["rain", 123, null, "forest"],
+          images: {
+            waveform_m: "https://cdn.example/77-wave-m.png",
+            spectral_l: "https://cdn.example/77-spec-l.png",
+            spectral_m: "https://cdn.example/77-spec-m.png",
+          },
+          pack: "https://freesound.org/apiv2/packs/not-numeric/",
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, { status: 404 });
+    },
+  });
+
+  const details = await getSound(77, client);
+  assert.deepEqual(details.tags, ["rain", "forest"]);
+  assert.equal(details.waveformUrl, "https://cdn.example/77-wave-m.png");
+  assert.equal(details.spectrogramUrl, "https://cdn.example/77-spec-l.png");
+  assert.equal(details.pack, "https://freesound.org/apiv2/packs/not-numeric/");
+  assert.equal("packId" in details, false);
+
+  for (const invalidId of [0, 1.5, Number.NaN]) {
+    await assert.rejects(getSound(invalidId, client), (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      return true;
+    });
+  }
+
+  await assert.rejects(getSound(404, client), (error) => {
+    assert.equal(error.code, "NOT_FOUND");
+    return true;
+  });
+
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(getSound(77, client, { signal: controller.signal }), (error) => {
+    assert.equal(error.code, "ABORTED");
+    return true;
+  });
+});
