@@ -430,6 +430,7 @@ npm start             # 启动编译后的 stdio 服务
 - `scripts/extract-release-notes.mjs` — 从 `CHANGELOG.md` 提取 GitHub Release 说明
 - `server.json` — 官方 MCP Registry 元数据
 - `lhm.plugin.json` — LobeHub MCP Marketplace 元数据
+- `glama.json` — Glama MCP 目录维护者认领元数据
 - `test/` — 单元测试、内存 MCP 集成测试及真实 stdio 端到端测试
 
 ## 参与贡献

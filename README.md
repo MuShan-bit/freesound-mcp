@@ -484,6 +484,7 @@ Project layout:
 - `scripts/extract-release-notes.mjs` — changelog section extractor for GitHub Releases
 - `server.json` — official MCP Registry metadata
 - `lhm.plugin.json` — LobeHub MCP Marketplace metadata
+- `glama.json` — Glama MCP directory ownership metadata
 - `test/` — unit tests, in-memory MCP tests, and a real stdio end-to-end test
 
 ## Contributing
