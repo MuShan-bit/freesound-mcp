@@ -240,6 +240,7 @@ Returns `filePath`, `soundId`, `name`, `quality`, `format`, `bytes`,
 | `conflictStrategy` | string | `overwrite` | Existing file behavior: `overwrite`, `skip`, or `rename` |
 | `concurrency` | integer | `3` | Maximum concurrent downloads (1-5) |
 | `writeAttribution` | boolean | `true` | Generate/update `CREDITS.md` and `freesound-manifest.json` |
+| `timeoutMs` | integer | — | Optional overall batch deadline in ms; aborts remaining transfers, deletes `.part` temp files, and returns partial results for safe retry |
 
 ### `freesound_generate_credits`
 
@@ -325,6 +326,8 @@ npm run build
 | `FREESOUND_OAUTH_TOKEN` | No | — | OAuth2 access token for `quality: "original"` downloads |
 | `FREESOUND_DOWNLOAD_DIR` | No | `~/.freesound-mcp/downloads` | Default download directory |
 | `FREESOUND_TIMEOUT_MS` | No | `20000` | Per-request timeout in milliseconds |
+| `FREESOUND_DOWNLOAD_TIMEOUT_MS` | No | — | Optional per-file download timeout in milliseconds (covers fetch and stream write) |
+| `FREESOUND_BATCH_TIMEOUT_MS` | No | — | Optional default overall deadline in milliseconds for `freesound_batch_download` |
 | `FREESOUND_MAX_RETRIES` | No | `2` | Retries for 429/5xx, timeouts, and network errors (0-5) |
 | `FREESOUND_RETRY_BASE_MS` | No | `500` | Base delay for exponential backoff |
 | `FREESOUND_CACHE_TTL_MS` | No | `60000` | In-memory TTL for read-only JSON GET cache (`0` disables caching) |
@@ -433,6 +436,7 @@ Freesound.
 | `FREESOUND_OAUTH_TOKEN is not set` | Set an OAuth2 token to use `quality: "original"` |
 | "does not expose a downloadable preview" | The sound has no previews; try another sound or original download |
 | Download fails with `EACCES`/`ENOENT` | Choose a writable `downloadDir` |
+| Batch download hits MCP client timeout (`-32001`) | Pass a `timeoutMs` below your client's tool timeout (or set `FREESOUND_BATCH_TIMEOUT_MS`), use smaller batches / `quality: "lq"`, and retry with `conflictStrategy: "skip"`. Clients supporting MCP progress notifications receive per-item progress updates; cancelled/timed-out transfers automatically remove `.part` temp files |
 | Server missing from the client | Run `npm run build`, use an absolute path, and check the client's MCP logs |
 
 ## Development

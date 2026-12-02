@@ -210,6 +210,7 @@ Freesound-MCP 采用标准 stdio 通信、无需外部数据库、以单个 Node
 | `conflictStrategy` | string | `overwrite` | 同名文件冲突策略：`overwrite`、`skip` 或 `rename` |
 | `concurrency` | integer | `3` | 最大并发下载数（1-5） |
 | `writeAttribution` | boolean | `true` | 是否自动生成/更新 `CREDITS.md` 与 `freesound-manifest.json` |
+| `timeoutMs` | integer | — | 可选的批次总超时上限（毫秒）；到期后自动取消未完成传输、清理 `.part` 临时文件并返回已完成/失败明细以便安全重试 |
 
 ### `freesound_generate_credits`
 
@@ -289,6 +290,8 @@ npm run build
 | `FREESOUND_OAUTH_TOKEN` | 否 | — | 下载 `quality: "original"` 原始音频所需的 OAuth2 Token |
 | `FREESOUND_DOWNLOAD_DIR` | 否 | `~/.freesound-mcp/downloads` | 默认音频保存目录 |
 | `FREESOUND_TIMEOUT_MS` | 否 | `20000` | 单次请求超时时间（毫秒） |
+| `FREESOUND_DOWNLOAD_TIMEOUT_MS` | 否 | — | 可选的单文件下载超时时间（毫秒，覆盖请求与流式写盘） |
+| `FREESOUND_BATCH_TIMEOUT_MS` | 否 | — | 可选的 `freesound_batch_download` 默认批次总超时上限（毫秒） |
 | `FREESOUND_MAX_RETRIES` | 否 | `2` | 遇到 429 / 5xx / 超时 / 网络波动时的最大重试次数（0-5） |
 | `FREESOUND_RETRY_BASE_MS` | 否 | `500` | 指数退避重试的基础等待时间（毫秒） |
 | `FREESOUND_CACHE_TTL_MS` | 否 | `60000` | 只读 JSON GET 请求的内存缓存过期时间（毫秒，`0` 表示关闭缓存） |
@@ -388,6 +391,7 @@ npm run build
 | `FREESOUND_OAUTH_TOKEN is not set` | 下载 `quality: "original"` 前需先配置 OAuth2 Access Token |
 | `does not expose a downloadable preview` | 该音效没有生成预览文件，可更换其他音效或使用原音下载 |
 | 下载报 `EACCES` / `ENOENT` | 确认 `downloadDir` 目录路径正确且当前用户具有写权限 |
+| 批量下载触发客户端超时（`MCP error -32001`） | 传入低于客户端工具超时时间的 `timeoutMs`（或配置 `FREESOUND_BATCH_TIMEOUT_MS`），拆分批次或使用 `quality: "lq"`，重试时搭配 `conflictStrategy: "skip"`。支持 MCP 进度通知的客户端会收到逐项进度更新；取消或超时时会自动清理 `.part` 临时文件 |
 | 客户端未识别到 MCP 服务 | 本地运行需先执行 `npm run build` 并使用绝对路径，同时检查客户端 MCP 日志 |
 
 ## 本地开发

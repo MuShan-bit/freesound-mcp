@@ -258,6 +258,14 @@ const BATCH_DOWNLOAD_RESULT_SCHEMA = z.object({
       error: z.string().describe("Error description"),
     })
   ),
+  cancelled: z
+    .boolean()
+    .optional()
+    .describe("True when the batch was cancelled before all sounds finished"),
+  timedOut: z
+    .boolean()
+    .optional()
+    .describe("True when the batch hit its timeoutMs deadline and returned partial results"),
   creditsPath: z.string().optional().describe("Path to generated CREDITS.md"),
   manifestPath: z
     .string()
@@ -587,7 +595,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       outputSchema: DOWNLOAD_RESULT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args) => {
+    async (args, ctx) => {
       try {
         const result = await downloadSound(
           {
@@ -599,7 +607,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
             conflictStrategy: args.conflictStrategy,
             writeAttribution: args.writeAttribution,
           },
-          client
+          client,
+          { signal: ctx.mcpReq.signal }
         );
         return jsonResult({ ...result });
       } catch (error) {
@@ -662,13 +671,38 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
           .describe(
             "Generate/update CREDITS.md and freesound-manifest.json in downloadDir (default true)"
           ),
+        timeoutMs: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            "Optional overall deadline in ms for the batch; cleanly cancels remaining transfers, removes temporary .part files, and returns partial results for safe retry"
+          ),
       }),
       outputSchema: BATCH_DOWNLOAD_RESULT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args) => {
+    async (args, ctx) => {
       try {
-        const result = await batchDownloadSounds(args, client);
+        const progressToken = ctx.mcpReq._meta?.progressToken;
+        const result = await batchDownloadSounds(args, client, {
+          signal: ctx.mcpReq.signal,
+          onProgress:
+            progressToken === undefined
+              ? undefined
+              : async (event) => {
+                  await ctx.mcpReq.notify({
+                    method: "notifications/progress",
+                    params: {
+                      progressToken,
+                      progress: event.completed,
+                      total: event.total,
+                      message: event.message,
+                    },
+                  });
+                },
+        });
         return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);

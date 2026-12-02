@@ -11,7 +11,7 @@ import {
   recordAttribution,
   renderCreditsMarkdown,
 } from "./credits.js";
-import { FreesoundError } from "./errors.js";
+import { FreesoundError, requestAbortedError } from "./errors.js";
 import { parsePackIdFromUrl } from "./packs.js";
 import {
   AUDIO_QUALITIES,
@@ -422,9 +422,83 @@ function buildAttributionEntry(
   };
 }
 
+export interface DownloadExecutionOptions {
+  signal?: AbortSignal;
+  /** Optional per-download timeout in ms covering metadata, fetch, and body streaming. */
+  timeoutMs?: number;
+}
+
+export interface BatchDownloadProgress {
+  completed: number;
+  total: number;
+  soundId?: number;
+  status?: "succeeded" | "skipped" | "failed" | "cancelled";
+  message: string;
+}
+
+export interface BatchDownloadExecutionOptions {
+  signal?: AbortSignal;
+  /** Optional overall deadline in ms for the batch; returns partial results cleanly on expiry. */
+  batchTimeoutMs?: number;
+  /** Optional per-file download timeout in ms. */
+  itemTimeoutMs?: number;
+  onProgress?: (progress: BatchDownloadProgress) => void | Promise<void>;
+}
+
+function parsePositiveIntEnv(name: string): number | undefined {
+  const raw = process.env[name]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function createScopedAbort(
+  parentSignal: AbortSignal | undefined,
+  timeoutMs: number | undefined
+): {
+  controller: AbortController;
+  isTimedOut: () => boolean;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = (): void => {
+    controller.abort(parentSignal?.reason);
+  };
+
+  if (parentSignal?.aborted) {
+    controller.abort(parentSignal.reason);
+  } else {
+    parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error(`Timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  }
+
+  return {
+    controller,
+    isTimedOut: () => timedOut,
+    cleanup: () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      parentSignal?.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
+
 export async function downloadSound(
   input: DownloadSoundInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: DownloadExecutionOptions = {}
 ): Promise<DownloadResult> {
   const quality = input.quality ?? "lq";
   if (!(AUDIO_QUALITIES as readonly string[]).includes(quality)) {
@@ -450,47 +524,142 @@ export async function downloadSound(
     );
   }
 
-  const sound = await getRawSound(input.soundId, client, DETAIL_FIELDS);
-  if (!sound || typeof sound.id !== "number") {
-    throw new FreesoundError("Freesound returned an unexpected sound response.", {
-      code: "INVALID_RESPONSE",
+  if (
+    options.timeoutMs !== undefined &&
+    (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0)
+  ) {
+    throw new FreesoundError("timeoutMs must be a positive integer in milliseconds.", {
+      code: "INVALID_INPUT",
     });
   }
 
-  const directory = resolveDownloadDir(input.downloadDir);
+  const downloadTimeoutMs =
+    options.timeoutMs ?? parsePositiveIntEnv("FREESOUND_DOWNLOAD_TIMEOUT_MS");
+  const scope = createScopedAbort(options.signal, downloadTimeoutMs);
+  const signal = scope.controller.signal;
 
-  let sourceUrl: string;
-  let format: string | undefined;
-
-  if (quality === "original") {
-    sourceUrl =
-      sound.download ?? `${client.baseUrl}/sounds/${input.soundId}/download/`;
-    format = normalizeFormat(sound.type);
-  } else {
-    const previewUrl = pickPreviewUrl(sound, quality, previewFormat);
-    if (!previewUrl) {
+  const throwIfAborted = (cause?: unknown): void => {
+    if (!signal.aborted) {
+      return;
+    }
+    if (scope.isTimedOut() && !options.signal?.aborted) {
       throw new FreesoundError(
-        `Sound ${input.soundId} does not expose a downloadable preview.`,
-        { code: "DOWNLOAD_FAILED" }
+        `Downloading sound ${input.soundId} timed out after ${downloadTimeoutMs}ms.`,
+        { code: "TIMEOUT", retryable: true, cause }
       );
     }
-    sourceUrl = previewUrl;
-    format = extensionFromUrl(previewUrl, previewFormat);
-  }
+    throw requestAbortedError(cause ?? signal.reason);
+  };
 
-  if (conflictStrategy === "skip" && format) {
-    const existingName = buildDownloadFilename({
+  try {
+    throwIfAborted();
+
+    const sound = await getRawSound(input.soundId, client, DETAIL_FIELDS, { signal });
+    if (!sound || typeof sound.id !== "number") {
+      throw new FreesoundError("Freesound returned an unexpected sound response.", {
+        code: "INVALID_RESPONSE",
+      });
+    }
+
+    const directory = resolveDownloadDir(input.downloadDir);
+
+    let sourceUrl: string;
+    let format: string | undefined;
+
+    if (quality === "original") {
+      sourceUrl =
+        sound.download ?? `${client.baseUrl}/sounds/${input.soundId}/download/`;
+      format = normalizeFormat(sound.type);
+    } else {
+      const previewUrl = pickPreviewUrl(sound, quality, previewFormat);
+      if (!previewUrl) {
+        throw new FreesoundError(
+          `Sound ${input.soundId} does not expose a downloadable preview.`,
+          { code: "DOWNLOAD_FAILED" }
+        );
+      }
+      sourceUrl = previewUrl;
+      format = extensionFromUrl(previewUrl, previewFormat);
+    }
+
+    if (conflictStrategy === "skip" && format) {
+      const existingName = buildDownloadFilename({
+        soundId: input.soundId,
+        name: sound.name ?? "",
+        quality,
+        format,
+        filename: input.filename,
+      });
+      const existingPath = path.join(directory, existingName);
+      if (await fileExists(existingPath)) {
+        const stats = await fs.promises.stat(existingPath);
+        const skippedResult: DownloadResult = {
+          filePath: existingPath,
+          soundId: input.soundId,
+          name: sound.name ?? "",
+          quality,
+          format,
+          bytes: stats.size,
+          duration: sound.duration ?? 0,
+          license: sound.license ?? "",
+          sourceUrl,
+          skipped: true,
+        };
+        const username = stringOrUndefined(sound.username);
+        if (username) {
+          skippedResult.username = username;
+        }
+        const pageUrl = stringOrUndefined(sound.url);
+        if (pageUrl) {
+          skippedResult.pageUrl = pageUrl;
+        }
+        if (input.writeAttribution) {
+          const attribution = await recordAttribution(directory, [
+            buildAttributionEntry(sound, skippedResult),
+          ]);
+          skippedResult.creditsPath = attribution.creditsPath;
+          skippedResult.manifestPath = attribution.manifestPath;
+        }
+        return skippedResult;
+      }
+    }
+
+    let response: Response;
+    if (quality === "original") {
+      response = await client.fetch(sourceUrl, {
+        auth: "oauth",
+        signal,
+        timeoutMs: downloadTimeoutMs,
+      });
+      format =
+        format ??
+        formatFromContentType(response.headers.get("content-type")) ??
+        "bin";
+    } else {
+      response = await client.fetch(sourceUrl, {
+        auth: "none",
+        signal,
+        timeoutMs: downloadTimeoutMs,
+      });
+      format = extensionFromUrl(response.url || sourceUrl, format ?? "mp3");
+    }
+
+    const filename = buildDownloadFilename({
       soundId: input.soundId,
       name: sound.name ?? "",
       quality,
       format,
       filename: input.filename,
     });
-    const existingPath = path.join(directory, existingName);
-    if (await fileExists(existingPath)) {
-      const stats = await fs.promises.stat(existingPath);
+    let filePath = path.join(directory, filename);
+
+    if (conflictStrategy === "skip" && (await fileExists(filePath))) {
+      if (response.body) {
+        await response.body.cancel().catch(() => undefined);
+      }
+      const stats = await fs.promises.stat(filePath);
       const skippedResult: DownloadResult = {
-        filePath: existingPath,
+        filePath,
         soundId: input.soundId,
         name: sound.name ?? "",
         quality,
@@ -518,35 +687,54 @@ export async function downloadSound(
       }
       return skippedResult;
     }
-  }
 
-  let response: Response;
-  if (quality === "original") {
-    response = await client.fetch(sourceUrl, { auth: "oauth" });
-    format =
-      format ??
-      formatFromContentType(response.headers.get("content-type")) ??
-      "bin";
-  } else {
-    response = await client.fetch(sourceUrl, { auth: "none" });
-    format = extensionFromUrl(response.url || sourceUrl, format ?? "mp3");
-  }
-
-  const filename = buildDownloadFilename({
-    soundId: input.soundId,
-    name: sound.name ?? "",
-    quality,
-    format,
-    filename: input.filename,
-  });
-  let filePath = path.join(directory, filename);
-
-  if (conflictStrategy === "skip" && (await fileExists(filePath))) {
-    if (response.body) {
-      await response.body.cancel().catch(() => undefined);
+    if (conflictStrategy === "rename") {
+      filePath = await resolveUniquePath(filePath);
     }
+
+    await fs.promises.mkdir(directory, { recursive: true });
+
+    const finalFilename = path.basename(filePath);
+    const tempPath = path.join(
+      directory,
+      `.${finalFilename}.${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.part`
+    );
+
+    if (!response.body) {
+      throw new FreesoundError("Freesound returned an empty audio response.", {
+        code: "DOWNLOAD_FAILED",
+      });
+    }
+
+    const writeStream = fs.createWriteStream(tempPath);
+    try {
+      await pipeline(
+        Readable.fromWeb(
+          response.body as unknown as import("node:stream/web").ReadableStream
+        ),
+        writeStream,
+        { signal }
+      );
+      throwIfAborted();
+      await fs.promises.rename(tempPath, filePath);
+    } catch (error) {
+      writeStream.destroy();
+      await response.body.cancel().catch(() => undefined);
+      await fs.promises.rm(tempPath, { force: true }).catch(() => undefined);
+      if (error instanceof FreesoundError) {
+        throw error;
+      }
+      if (signal.aborted) {
+        throwIfAborted(error);
+      }
+      throw new FreesoundError(`Failed to save the audio file to ${filePath}.`, {
+        code: "DOWNLOAD_FAILED",
+        cause: error,
+      });
+    }
+
     const stats = await fs.promises.stat(filePath);
-    const skippedResult: DownloadResult = {
+    const result: DownloadResult = {
       filePath,
       soundId: input.soundId,
       name: sound.name ?? "",
@@ -556,91 +744,42 @@ export async function downloadSound(
       duration: sound.duration ?? 0,
       license: sound.license ?? "",
       sourceUrl,
-      skipped: true,
     };
+
     const username = stringOrUndefined(sound.username);
     if (username) {
-      skippedResult.username = username;
+      result.username = username;
     }
     const pageUrl = stringOrUndefined(sound.url);
     if (pageUrl) {
-      skippedResult.pageUrl = pageUrl;
+      result.pageUrl = pageUrl;
     }
+
     if (input.writeAttribution) {
       const attribution = await recordAttribution(directory, [
-        buildAttributionEntry(sound, skippedResult),
+        buildAttributionEntry(sound, result),
       ]);
-      skippedResult.creditsPath = attribution.creditsPath;
-      skippedResult.manifestPath = attribution.manifestPath;
+      result.creditsPath = attribution.creditsPath;
+      result.manifestPath = attribution.manifestPath;
     }
-    return skippedResult;
-  }
 
-  if (conflictStrategy === "rename") {
-    filePath = await resolveUniquePath(filePath);
-  }
-
-  await fs.promises.mkdir(directory, { recursive: true });
-
-  const finalFilename = path.basename(filePath);
-  const tempPath = path.join(
-    directory,
-    `.${finalFilename}.${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.part`
-  );
-
-  if (!response.body) {
-    throw new FreesoundError("Freesound returned an empty audio response.", {
-      code: "DOWNLOAD_FAILED",
-    });
-  }
-
-  try {
-    await pipeline(
-      Readable.fromWeb(
-        response.body as unknown as import("node:stream/web").ReadableStream
-      ),
-      fs.createWriteStream(tempPath)
-    );
-    await fs.promises.rename(tempPath, filePath);
+    return result;
   } catch (error) {
-    await fs.promises.rm(tempPath, { force: true }).catch(() => undefined);
-    throw new FreesoundError(`Failed to save the audio file to ${filePath}.`, {
-      code: "DOWNLOAD_FAILED",
-      cause: error,
-    });
+    if (
+      error instanceof FreesoundError &&
+      error.code === "ABORTED" &&
+      scope.isTimedOut() &&
+      !options.signal?.aborted
+    ) {
+      throw new FreesoundError(
+        `Downloading sound ${input.soundId} timed out after ${downloadTimeoutMs}ms.`,
+        { code: "TIMEOUT", retryable: true, cause: error }
+      );
+    }
+    throw error;
+  } finally {
+    scope.cleanup();
   }
-
-  const stats = await fs.promises.stat(filePath);
-  const result: DownloadResult = {
-    filePath,
-    soundId: input.soundId,
-    name: sound.name ?? "",
-    quality,
-    format,
-    bytes: stats.size,
-    duration: sound.duration ?? 0,
-    license: sound.license ?? "",
-    sourceUrl,
-  };
-
-  const username = stringOrUndefined(sound.username);
-  if (username) {
-    result.username = username;
-  }
-  const pageUrl = stringOrUndefined(sound.url);
-  if (pageUrl) {
-    result.pageUrl = pageUrl;
-  }
-
-  if (input.writeAttribution) {
-    const attribution = await recordAttribution(directory, [
-      buildAttributionEntry(sound, result),
-    ]);
-    result.creditsPath = attribution.creditsPath;
-    result.manifestPath = attribution.manifestPath;
-  }
-
-  return result;
 }
 
 const MAX_BATCH_SIZE = 25;
@@ -649,7 +788,8 @@ const DEFAULT_BATCH_CONCURRENCY = 3;
 
 export async function batchDownloadSounds(
   input: BatchDownloadInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: BatchDownloadExecutionOptions = {}
 ): Promise<BatchDownloadResult> {
   if (!Array.isArray(input.soundIds) || input.soundIds.length === 0) {
     throw new FreesoundError("soundIds must contain at least one sound ID.", {
@@ -686,16 +826,55 @@ export async function batchDownloadSounds(
     );
   }
 
+  const requestedTimeoutMs = input.timeoutMs ?? options.batchTimeoutMs;
+  if (
+    requestedTimeoutMs !== undefined &&
+    (!Number.isInteger(requestedTimeoutMs) || requestedTimeoutMs <= 0)
+  ) {
+    throw new FreesoundError("timeoutMs must be a positive integer in milliseconds.", {
+      code: "INVALID_INPUT",
+    });
+  }
+  const batchTimeoutMs =
+    requestedTimeoutMs ?? parsePositiveIntEnv("FREESOUND_BATCH_TIMEOUT_MS");
+
   const directory = resolveDownloadDir(input.downloadDir);
+  const scope = createScopedAbort(options.signal, batchTimeoutMs);
+  const batchSignal = scope.controller.signal;
+
   const outcomes: Array<
     | { ok: true; result: DownloadResult }
     | { ok: false; error: BatchDownloadErrorItem }
+    | undefined
   > = new Array(uniqueIds.length);
+
+  let completed = 0;
+  const emitProgress = async (progress: BatchDownloadProgress): Promise<void> => {
+    if (!options.onProgress) {
+      return;
+    }
+    try {
+      await options.onProgress(progress);
+    } catch {
+      // Never let progress notification failures break downloads.
+    }
+  };
+
+  await emitProgress({
+    completed: 0,
+    total: uniqueIds.length,
+    message: `Starting batch download of ${uniqueIds.length} ${
+      uniqueIds.length === 1 ? "sound" : "sounds"
+    }...`,
+  });
 
   let nextIndex = 0;
   const workerCount = Math.min(concurrency, uniqueIds.length);
   const workers = Array.from({ length: workerCount }, async () => {
     for (;;) {
+      if (batchSignal.aborted) {
+        return;
+      }
       const current = nextIndex;
       if (current >= uniqueIds.length) {
         return;
@@ -712,26 +891,73 @@ export async function batchDownloadSounds(
             conflictStrategy: input.conflictStrategy,
             writeAttribution: false,
           },
-          client
+          client,
+          { signal: batchSignal, timeoutMs: options.itemTimeoutMs }
         );
         outcomes[current] = { ok: true, result };
+        completed += 1;
+        await emitProgress({
+          completed,
+          total: uniqueIds.length,
+          soundId,
+          status: result.skipped ? "skipped" : "succeeded",
+          message: result.skipped
+            ? `Skipped existing sound #${soundId} (${completed}/${uniqueIds.length})`
+            : `Downloaded sound #${soundId} (${completed}/${uniqueIds.length})`,
+        });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const isTimedOut = scope.isTimedOut() && !options.signal?.aborted;
+        const isCancelled = batchSignal.aborted;
+        const message = isTimedOut
+          ? `Batch download timed out after ${batchTimeoutMs}ms while downloading sound #${soundId}.`
+          : isCancelled
+            ? `Cancelled while downloading sound #${soundId}.`
+            : error instanceof Error
+              ? error.message
+              : String(error);
         outcomes[current] = {
           ok: false,
           error: { soundId, error: message },
         };
+        completed += 1;
+        await emitProgress({
+          completed,
+          total: uniqueIds.length,
+          soundId,
+          status: isCancelled ? "cancelled" : "failed",
+          message: isCancelled
+            ? `Cancelled sound #${soundId} (${completed}/${uniqueIds.length})`
+            : `Failed sound #${soundId}: ${message} (${completed}/${uniqueIds.length})`,
+        });
       }
     }
   });
 
-  await Promise.all(workers);
+  try {
+    await Promise.all(workers);
+  } finally {
+    scope.cleanup();
+  }
+
+  const timedOut = scope.isTimedOut() && !options.signal?.aborted;
+  const cancelled = Boolean(options.signal?.aborted);
 
   const results: DownloadResult[] = [];
   const errors: BatchDownloadErrorItem[] = [];
   let skipped = 0;
 
-  for (const outcome of outcomes) {
+  for (let index = 0; index < uniqueIds.length; index += 1) {
+    const outcome = outcomes[index];
+    if (!outcome) {
+      const soundId = uniqueIds[index]!;
+      errors.push({
+        soundId,
+        error: timedOut
+          ? `Batch download timed out after ${batchTimeoutMs}ms before starting sound #${soundId}.`
+          : `Cancelled before starting sound #${soundId}.`,
+      });
+      continue;
+    }
     if (outcome.ok) {
       results.push(outcome.result);
       if (outcome.result.skipped) {
@@ -751,6 +977,12 @@ export async function batchDownloadSounds(
     results,
     errors,
   };
+  if (cancelled) {
+    batchResult.cancelled = true;
+  }
+  if (timedOut) {
+    batchResult.timedOut = true;
+  }
 
   const writeAttribution = input.writeAttribution ?? true;
   if (writeAttribution && results.length > 0) {

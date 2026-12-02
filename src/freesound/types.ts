@@ -353,6 +353,7 @@ export interface BatchDownloadInput {
   conflictStrategy?: ConflictStrategy;
   concurrency?: number;
   writeAttribution?: boolean;
+  timeoutMs?: number;
 }
 
 export interface BatchDownloadErrorItem {
@@ -368,6 +369,8 @@ export interface BatchDownloadResult {
   skipped: number;
   results: DownloadResult[];
   errors: BatchDownloadErrorItem[];
+  cancelled?: boolean;
+  timedOut?: boolean;
   creditsPath?: string;
   manifestPath?: string;
 }

@@ -503,15 +503,23 @@ test("freesound_batch_download and freesound_generate_credits write audio and CR
         return new Response("", { status: 404 });
       },
       async () => {
-        const batch = await client.callTool({
-          name: "freesound_batch_download",
-          arguments: {
-            soundIds: [31],
-            quality: "hq",
-            previewFormat: "ogg",
-            downloadDir: directory,
+        const progressUpdates = [];
+        const batch = await client.callTool(
+          {
+            name: "freesound_batch_download",
+            arguments: {
+              soundIds: [31],
+              quality: "hq",
+              previewFormat: "ogg",
+              downloadDir: directory,
+            },
           },
-        });
+          {
+            onprogress: (progress) => {
+              progressUpdates.push(progress);
+            },
+          }
+        );
         assert.notEqual(batch.isError, true);
         assert.equal(batch.structuredContent.succeeded, 1);
         assert.equal(batch.structuredContent.results[0].format, "ogg");
@@ -519,6 +527,11 @@ test("freesound_batch_download and freesound_generate_credits write audio and CR
           batch.structuredContent.creditsPath,
           join(directory, "CREDITS.md")
         );
+        assert.ok(progressUpdates.length >= 2);
+        assert.equal(progressUpdates[0].progress, 0);
+        assert.equal(progressUpdates[0].total, 1);
+        assert.equal(progressUpdates.at(-1).progress, 1);
+        assert.equal(progressUpdates.at(-1).total, 1);
 
         const credits = await client.callTool({
           name: "freesound_generate_credits",

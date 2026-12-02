@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { FreesoundClient } from "../build/freesound/client.js";
@@ -443,6 +443,299 @@ test("batchDownloadSounds isolates failures, deduplicates IDs, and writes CREDIT
     const credits = readFileSync(batch.creditsPath, "utf8");
     assert.match(credits, /Kick/);
     assert.match(credits, /drummer/);
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+function createSlowAudioResponse(chunkDelayMs = 40, totalChunks = 10) {
+  let sent = 0;
+  let timer;
+  const stream = new ReadableStream({
+    pull(controller) {
+      return new Promise((resolve) => {
+        timer = setTimeout(() => {
+          sent += 1;
+          controller.enqueue(new Uint8Array([sent, sent + 1, sent + 2]));
+          if (sent >= totalChunks) {
+            controller.close();
+          }
+          resolve();
+        }, chunkDelayMs);
+      });
+    },
+    cancel() {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "audio/mpeg" },
+  });
+}
+
+test("downloadSound cleans up .part temp file when aborted mid-stream", async () => {
+  const directory = createTempDir();
+  try {
+    const controller = new AbortController();
+    const client = makeClient(
+      {
+        id: 856405,
+        name: "Long Ambience",
+        previews: { "preview-hq-mp3": "https://cdn.example/856405-hq.mp3" },
+      },
+      async (url) => {
+        if (url === "https://cdn.example/856405-hq.mp3") {
+          setTimeout(() => controller.abort(new Error("client cancelled")), 55);
+          return createSlowAudioResponse(30, 20);
+        }
+        return new Response("", { status: 404 });
+      }
+    );
+
+    await assert.rejects(
+      downloadSound(
+        { soundId: 856405, quality: "hq", downloadDir: directory },
+        client,
+        { signal: controller.signal }
+      ),
+      (error) => {
+        assert.equal(error.code, "ABORTED");
+        return true;
+      }
+    );
+
+    const files = readdirSync(directory);
+    assert.deepEqual(
+      files.filter((name) => name.endsWith(".part")),
+      []
+    );
+    assert.deepEqual(files, []);
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("downloadSound enforces per-file streaming timeoutMs and removes .part file", async () => {
+  const directory = createTempDir();
+  try {
+    const client = makeClient(
+      {
+        id: 901,
+        name: "Slow Stream",
+        previews: { "preview-hq-mp3": "https://cdn.example/901-hq.mp3" },
+      },
+      async (url) => {
+        if (url === "https://cdn.example/901-hq.mp3") {
+          return createSlowAudioResponse(40, 20);
+        }
+        return new Response("", { status: 404 });
+      }
+    );
+
+    await assert.rejects(
+      downloadSound(
+        { soundId: 901, quality: "hq", downloadDir: directory },
+        client,
+        { timeoutMs: 65 }
+      ),
+      (error) => {
+        assert.equal(error.code, "TIMEOUT");
+        return true;
+      }
+    );
+
+    const files = readdirSync(directory);
+    assert.deepEqual(files, []);
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("batchDownloadSounds handles soft timeoutMs cleanly: keeps finished files, cleans .part, and supports skip retry", async () => {
+  const directory = createTempDir();
+  try {
+    let slowAttempts = 0;
+    const client = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      maxRetries: 0,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/1/") {
+          return jsonResponse({
+            id: 1,
+            name: "Fast Kick",
+            username: "alice",
+            license: "Creative Commons 0",
+            url: "https://freesound.org/s/1/",
+            previews: { "preview-hq-mp3": "https://cdn.example/1.mp3" },
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/2/") {
+          return jsonResponse({
+            id: 2,
+            name: "Huge File",
+            username: "bob",
+            license: "Attribution",
+            url: "https://freesound.org/s/2/",
+            previews: { "preview-hq-mp3": "https://cdn.example/2.mp3" },
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/3/") {
+          return jsonResponse({
+            id: 3,
+            name: "Queued File",
+            username: "carol",
+            license: "Creative Commons 0",
+            url: "https://freesound.org/s/3/",
+            previews: { "preview-hq-mp3": "https://cdn.example/3.mp3" },
+          });
+        }
+        if (url === "https://cdn.example/1.mp3") {
+          return bytesResponse(AUDIO);
+        }
+        if (url === "https://cdn.example/2.mp3") {
+          slowAttempts += 1;
+          return slowAttempts === 1 ? createSlowAudioResponse(45, 20) : bytesResponse(AUDIO);
+        }
+        if (url === "https://cdn.example/3.mp3") {
+          return bytesResponse(AUDIO);
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const first = await batchDownloadSounds(
+      {
+        soundIds: [1, 2, 3],
+        quality: "hq",
+        downloadDir: directory,
+        concurrency: 1,
+        timeoutMs: 80,
+      },
+      client
+    );
+
+    assert.equal(first.timedOut, true);
+    assert.equal(first.cancelled, undefined);
+    assert.equal(first.total, 3);
+    assert.equal(first.succeeded, 1);
+    assert.equal(first.failed, 2);
+    assert.equal(first.results[0].soundId, 1);
+    assert.deepEqual(
+      first.errors.map((e) => e.soundId),
+      [2, 3]
+    );
+    assert.match(first.errors[0].error, /timed out/i);
+    assert.match(first.errors[1].error, /before starting/i);
+    assert.equal(first.creditsPath, join(directory, "CREDITS.md"));
+
+    // No orphan .part files left in downloadDir
+    const filesAfterTimeout = readdirSync(directory);
+    assert.deepEqual(
+      filesAfterTimeout.filter((name) => name.endsWith(".part")),
+      []
+    );
+
+    // Safe retry with conflictStrategy: "skip" skips #1 and completes #2 and #3
+    const retry = await batchDownloadSounds(
+      {
+        soundIds: [1, 2, 3],
+        quality: "hq",
+        downloadDir: directory,
+        conflictStrategy: "skip",
+        concurrency: 2,
+      },
+      client
+    );
+    assert.equal(retry.timedOut, undefined);
+    assert.equal(retry.succeeded, 3);
+    assert.equal(retry.skipped, 1);
+    assert.equal(retry.failed, 0);
+  } finally {
+    removeTempDir(directory);
+  }
+});
+
+test("batchDownloadSounds aborts cleanly on external signal, reports progress, and validates inputs", async () => {
+  const directory = createTempDir();
+  try {
+    const controller = new AbortController();
+    const progressEvents = [];
+    const client = new FreesoundClient({
+      apiKey: "key",
+      baseUrl: "https://example.test/apiv2",
+      maxRetries: 0,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/1/") {
+          return jsonResponse({
+            id: 1,
+            name: "Clip One",
+            previews: { "preview-lq-mp3": "https://cdn.example/1.mp3" },
+          });
+        }
+        if (parsed.pathname === "/apiv2/sounds/2/") {
+          return jsonResponse({
+            id: 2,
+            name: "Clip Two",
+            previews: { "preview-lq-mp3": "https://cdn.example/2.mp3" },
+          });
+        }
+        if (url === "https://cdn.example/1.mp3") {
+          return bytesResponse(AUDIO);
+        }
+        if (url === "https://cdn.example/2.mp3") {
+          setTimeout(() => controller.abort(), 35);
+          return createSlowAudioResponse(30, 20);
+        }
+        return new Response("", { status: 404 });
+      },
+    });
+
+    const result = await batchDownloadSounds(
+      { soundIds: [1, 2], downloadDir: directory, concurrency: 1 },
+      client,
+      {
+        signal: controller.signal,
+        onProgress: (event) => {
+          progressEvents.push(event);
+        },
+      }
+    );
+
+    assert.equal(result.cancelled, true);
+    assert.equal(result.succeeded, 1);
+    assert.equal(result.failed, 1);
+    assert.match(result.errors[0].error, /Cancelled/);
+    assert.ok(progressEvents.length >= 3);
+    assert.equal(progressEvents[0].completed, 0);
+    assert.equal(progressEvents[0].total, 2);
+    assert.equal(progressEvents[1].status, "succeeded");
+    assert.equal(progressEvents[2].status, "cancelled");
+    assert.deepEqual(
+      readdirSync(directory).filter((name) => name.endsWith(".part")),
+      []
+    );
+
+    // Input boundary validation
+    for (const badInput of [
+      { soundIds: [] },
+      { soundIds: [0] },
+      { soundIds: Array.from({ length: 26 }, (_, i) => i + 1) },
+      { soundIds: [1], concurrency: 0 },
+      { soundIds: [1], concurrency: 6 },
+      { soundIds: [1], timeoutMs: 0 },
+      { soundIds: [1], timeoutMs: -50 },
+    ]) {
+      await assert.rejects(batchDownloadSounds(badInput, client), (error) => {
+        assert.equal(error.code, "INVALID_INPUT");
+        return true;
+      });
+    }
   } finally {
     removeTempDir(directory);
   }
