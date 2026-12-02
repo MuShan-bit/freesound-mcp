@@ -67,13 +67,30 @@ test("checkNpmRegistry verifies latest version and handles mismatch or HTTP erro
   const ok = await checkNpmRegistry({
     packageName: "@mushan_bit/freesound-mcp",
     version: "1.3.0",
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
       assert.equal(url, "https://registry.npmjs.org/@mushan_bit%2Ffreesound-mcp/latest");
+      assert.equal(init?.headers?.["Cache-Control"], "no-cache");
       return jsonResponse({ version: "1.3.0" });
     },
   });
   assert.equal(ok.ok, true);
   assert.equal(ok.actual, "1.3.0");
+
+  // Falls back to packument dist-tags when /latest is CDN-cached after async HTTP 202 publish
+  const packumentFallback = await checkNpmRegistry({
+    packageName: "@mushan_bit/freesound-mcp",
+    version: "1.3.1",
+    fetchImpl: async (url) => {
+      if (url.endsWith("/latest")) {
+        return jsonResponse({ version: "1.3.0" });
+      }
+      assert.equal(url, "https://registry.npmjs.org/@mushan_bit%2Ffreesound-mcp");
+      return jsonResponse({ "dist-tags": { latest: "1.3.1" } });
+    },
+  });
+  assert.equal(packumentFallback.ok, true);
+  assert.equal(packumentFallback.actual, "1.3.1");
+  assert.match(packumentFallback.detail, /packument/);
 
   const stale = await checkNpmRegistry({
     packageName: "@mushan_bit/freesound-mcp",
@@ -278,4 +295,37 @@ test("runReleaseChecks separates hard registry failures from advisory crawler la
   assert.match(md, /\| mcp-registry \| PASS \|/);
   assert.match(md, /\| lobehub \| WARN \(crawler lag\) \|/);
   assert.match(md, /\| glama \| WARN \(crawler lag\) \|/);
+});
+
+test("runReleaseChecks polls multiple targets in parallel rather than sequentially", async () => {
+  const metadata = {
+    packageName: "@mushan_bit/freesound-mcp",
+    version: "1.3.1",
+    mcpName: "io.github.MuShan-bit/freesound-mcp",
+    lobeHubIdentifier: "mushan-bit-freesound-mcp",
+    glamaSlug: "MuShan-bit/freesound-mcp",
+    expectedTools: ["freesound_search", "freesound_get_pack"],
+  };
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetchImpl = async () => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    inFlight -= 1;
+    return jsonResponse({ version: "1.2.0" });
+  };
+
+  const report = await runReleaseChecks({
+    metadata,
+    targets: ["lobehub", "glama"],
+    waitSeconds: 0,
+    warnCrawlers: true,
+    fetchImpl,
+  });
+
+  assert.equal(report.ok, true);
+  assert.equal(report.hasWarnings, true);
+  assert.equal(maxInFlight, 2);
 });

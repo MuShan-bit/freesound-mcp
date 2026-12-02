@@ -6,6 +6,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const ALL_TARGETS = ["npm", "mcp-registry", "lobehub", "glama"];
 export const HARD_TARGETS = new Set(["npm", "mcp-registry"]);
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-cache",
+  Pragma: "no-cache",
+};
 
 export function loadProjectMetadata(projectRoot = root) {
   const readJson = (relativePath) =>
@@ -23,7 +27,7 @@ export function loadProjectMetadata(projectRoot = root) {
     version: pkg.version,
     mcpName: server.name ?? pkg.mcpName,
     lobeHubIdentifier: lhm.identifier,
-    glamaSlug: "mushan-bit/freesound-mcp",
+    glamaSlug: "MuShan-bit/freesound-mcp",
     expectedTools,
   };
 }
@@ -99,10 +103,11 @@ async function fetchWithTimeout(url, fetchImpl = globalThis.fetch, timeoutMs = 1
 
 export async function checkNpmRegistry({ packageName, version, fetchImpl = globalThis.fetch }) {
   const encoded = encodeURIComponent(packageName).replace(/^%40/, "@");
-  const url = `https://registry.npmjs.org/${encoded}/latest`;
+  const latestUrl = `https://registry.npmjs.org/${encoded}/latest`;
+  const packumentUrl = `https://registry.npmjs.org/${encoded}`;
   try {
-    const response = await fetchWithTimeout(url, fetchImpl, 15_000, {
-      headers: { Accept: "application/json" },
+    const response = await fetchWithTimeout(latestUrl, fetchImpl, 15_000, {
+      headers: { Accept: "application/json", ...NO_CACHE_HEADERS },
     });
     if (!response.ok) {
       return {
@@ -110,20 +115,59 @@ export async function checkNpmRegistry({ packageName, version, fetchImpl = globa
         ok: false,
         expected: version,
         actual: undefined,
-        detail: `HTTP ${response.status} from ${url}`,
+        detail: `HTTP ${response.status} from ${latestUrl}`,
       };
     }
     const payload = await response.json();
-    const actual = typeof payload?.version === "string" ? payload.version : undefined;
+    let actual = typeof payload?.version === "string" ? payload.version : undefined;
+    if (actual === version) {
+      return {
+        target: "npm",
+        ok: true,
+        expected: version,
+        actual,
+        detail: `${packageName}@latest is ${actual}`,
+      };
+    }
+
+    // npm's /latest endpoint can lag behind CDN propagation after HTTP 202 async publish.
+    // Re-check the abbreviated packument dist-tags before reporting stale.
+    try {
+      const packumentRes = await fetchWithTimeout(packumentUrl, fetchImpl, 15_000, {
+        headers: {
+          Accept: "application/vnd.npm.install-v1+json, application/json",
+          ...NO_CACHE_HEADERS,
+        },
+      });
+      if (packumentRes.ok) {
+        const packument = await packumentRes.json();
+        const distTagLatest =
+          typeof packument?.["dist-tags"]?.latest === "string"
+            ? packument["dist-tags"].latest
+            : undefined;
+        if (distTagLatest === version) {
+          return {
+            target: "npm",
+            ok: true,
+            expected: version,
+            actual: distTagLatest,
+            detail: `${packageName}@latest is ${distTagLatest} (verified via packument dist-tags)`,
+          };
+        }
+        if (distTagLatest) {
+          actual = distTagLatest;
+        }
+      }
+    } catch {
+      // Fall back to the /latest result below.
+    }
+
     return {
       target: "npm",
-      ok: actual === version,
+      ok: false,
       expected: version,
       actual,
-      detail:
-        actual === version
-          ? `${packageName}@latest is ${actual}`
-          : `${packageName}@latest is ${actual ?? "<missing>"} (expected ${version})`,
+      detail: `${packageName}@latest is ${actual ?? "<missing>"} (expected ${version})`,
     };
   } catch (error) {
     return {
@@ -166,7 +210,7 @@ export async function checkMcpRegistry({ mcpName, version, fetchImpl = globalThi
   const url = `https://registry.modelcontextprotocol.io/v0/servers?search=${encodeURIComponent(mcpName)}`;
   try {
     const response = await fetchWithTimeout(url, fetchImpl, 15_000, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...NO_CACHE_HEADERS },
     });
     if (!response.ok) {
       return {
@@ -222,7 +266,7 @@ export async function checkLobeHub({
   const url = `https://market.lobehub.com/api/v1/plugins/${encodeURIComponent(lobeHubIdentifier)}`;
   try {
     const response = await fetchWithTimeout(url, fetchImpl, 15_000, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...NO_CACHE_HEADERS },
     });
     if (!response.ok) {
       return {
@@ -271,7 +315,7 @@ export async function checkGlama({
   const url = `https://glama.ai/mcp/servers/${glamaSlug}`;
   try {
     const response = await fetchWithTimeout(url, fetchImpl, 15_000, {
-      headers: { Accept: "text/html,application/xhtml+xml" },
+      headers: { Accept: "text/html,application/xhtml+xml", ...NO_CACHE_HEADERS },
     });
     if (!response.ok) {
       return {
@@ -353,18 +397,19 @@ export async function runReleaseChecks({
       }),
   };
 
-  const results = [];
-  for (const target of targets) {
-    const check = runners[target];
-    const result = await pollUntil(check, {
-      waitSeconds,
-      intervalSeconds,
-      sleep,
-      now,
-    });
-    const advisory = warnCrawlers && !HARD_TARGETS.has(target);
-    results.push({ ...result, advisory });
-  }
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      const check = runners[target];
+      const result = await pollUntil(check, {
+        waitSeconds,
+        intervalSeconds,
+        sleep,
+        now,
+      });
+      const advisory = warnCrawlers && !HARD_TARGETS.has(target);
+      return { ...result, advisory };
+    })
+  );
 
   const hasHardFailure = results.some((item) => !item.ok && !item.advisory);
   const hasWarnings = results.some((item) => !item.ok && item.advisory);
