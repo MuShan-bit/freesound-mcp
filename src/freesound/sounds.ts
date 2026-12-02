@@ -98,13 +98,14 @@ function stringOrUndefined(value: unknown): string | undefined {
 export async function getRawSound(
   soundId: number,
   client: FreesoundClient = defaultClient,
-  fields?: string
+  fields?: string,
+  options: { signal?: AbortSignal } = {}
 ): Promise<RawSound> {
   assertSoundId(soundId);
-  return client.getJson<RawSound>(
-    `/sounds/${soundId}/`,
-    fields ? { params: new URLSearchParams({ fields }) } : {}
-  );
+  return client.getJson<RawSound>(`/sounds/${soundId}/`, {
+    ...(fields ? { params: new URLSearchParams({ fields }) } : {}),
+    signal: options.signal,
+  });
 }
 
 export function toSoundDetails(item: RawSound): SoundDetails {
@@ -230,9 +231,10 @@ export function toSoundDetails(item: RawSound): SoundDetails {
 
 export async function getSound(
   soundId: number,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<SoundDetails> {
-  const sound = await getRawSound(soundId, client, DETAIL_FIELDS);
+  const sound = await getRawSound(soundId, client, DETAIL_FIELDS, options);
   if (!sound || typeof sound.id !== "number") {
     throw new FreesoundError("Freesound returned an unexpected sound response.", {
       code: "INVALID_RESPONSE",
@@ -773,7 +775,8 @@ export async function batchDownloadSounds(
 
 export async function generateCredits(
   input: GenerateCreditsInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<GenerateCreditsResult> {
   const hasSoundIds = Array.isArray(input.soundIds) && input.soundIds.length > 0;
   const directory = input.downloadDir ? resolveDownloadDir(input.downloadDir) : undefined;
@@ -803,7 +806,7 @@ export async function generateCredits(
       );
     }
     for (const id of uniqueIds) {
-      const details = await getSound(id, client);
+      const details = await getSound(id, client, options);
       fetchedEntries.push({
         soundId: details.id,
         name: details.name,

@@ -162,9 +162,10 @@ export function toSoundAnalysis(item: RawSound): SoundAnalysis {
 
 export async function getSoundAnalysis(
   soundId: number,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<SoundAnalysis> {
-  const sound = await getRawSound(soundId, client, ANALYSIS_FIELDS);
+  const sound = await getRawSound(soundId, client, ANALYSIS_FIELDS, options);
   if (!sound || typeof sound.id !== "number") {
     throw new FreesoundError("Freesound returned an unexpected sound response.", {
       code: "INVALID_RESPONSE",

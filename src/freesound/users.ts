@@ -66,7 +66,8 @@ export function toUserProfile(item: RawUser, fallbackUsername: string): UserProf
 
 export async function getUser(
   input: GetUserInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<UserProfile> {
   const username = assertUsername(input.username);
   const includePacks = input.includePacks ?? true;
@@ -75,7 +76,9 @@ export async function getUser(
     : undefined;
 
   const encoded = encodeURIComponent(username);
-  const rawUser = await client.getJson<RawUser>(`/users/${encoded}/`);
+  const rawUser = await client.getJson<RawUser>(`/users/${encoded}/`, {
+    signal: options.signal,
+  });
   if (!rawUser || typeof rawUser !== "object" || !stringOrUndefined(rawUser.username)) {
     throw new FreesoundError("Freesound returned an unexpected user response.", {
       code: "INVALID_RESPONSE",
@@ -90,6 +93,7 @@ export async function getUser(
     params.set("page_size", String(pagination.pageSize));
     const packsData = await client.getJson<PackListData>(`/users/${encoded}/packs/`, {
       params,
+      signal: options.signal,
     });
     profile.packs = toPackListResult(packsData, pagination.page, pagination.pageSize);
   }

@@ -8,6 +8,7 @@ export type FreesoundErrorCode =
   | "SERVER_ERROR"
   | "NETWORK_ERROR"
   | "TIMEOUT"
+  | "ABORTED"
   | "INVALID_RESPONSE"
   | "INVALID_INPUT"
   | "DOWNLOAD_FAILED"
@@ -51,6 +52,14 @@ export function missingOauthTokenError(): FreesoundError {
     "FREESOUND_OAUTH_TOKEN is not set. Downloading original audio files requires a Freesound OAuth2 access token.",
     { code: "MISSING_OAUTH_TOKEN" }
   );
+}
+
+export function requestAbortedError(cause?: unknown): FreesoundError {
+  return new FreesoundError("Freesound request was cancelled.", {
+    code: "ABORTED",
+    retryable: false,
+    cause,
+  });
 }
 
 async function readResponseDetail(response: Response): Promise<string> {

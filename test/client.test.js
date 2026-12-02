@@ -424,3 +424,74 @@ test("supports disabling cache via option, env, or oauth mode and never caches e
   await assert.rejects(client.getJson("/fail/"), isFreesoundError("NOT_FOUND"));
   assert.equal(oauthCalls, 6);
 });
+
+test("propagates AbortSignal cancellation immediately without retrying", async () => {
+  // 1. Pre-aborted signal fails before fetch is invoked
+  let preAbortedCalls = 0;
+  const preAbortedClient = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 3,
+    fetchImpl: async () => {
+      preAbortedCalls += 1;
+      return jsonResponse({ ok: true });
+    },
+  });
+  const alreadyAborted = new AbortController();
+  alreadyAborted.abort(new Error("user cancelled"));
+  await assert.rejects(
+    preAbortedClient.getJson("/sounds/1/", { signal: alreadyAborted.signal }),
+    (error) => {
+      assert.equal(error.code, "ABORTED");
+      assert.equal(error.retryable, false);
+      return true;
+    }
+  );
+  assert.equal(preAbortedCalls, 0);
+
+  // 2. Mid-flight abort cancels fetch without retrying
+  let inflightCalls = 0;
+  const inflightController = new AbortController();
+  const inflightClient = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 3,
+    timeoutMs: 10_000,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        inflightCalls += 1;
+        init.signal.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+        setTimeout(() => inflightController.abort(), 5);
+      }),
+  });
+  await assert.rejects(
+    inflightClient.getJson("/sounds/1/", { signal: inflightController.signal }),
+    isFreesoundError("ABORTED")
+  );
+  assert.equal(inflightCalls, 1);
+
+  // 3. Abort during retry backoff stops immediately
+  let retryCalls = 0;
+  const backoffController = new AbortController();
+  const backoffClient = new FreesoundClient({
+    apiKey: "key",
+    baseUrl: "https://example.test/apiv2",
+    maxRetries: 3,
+    retryBaseMs: 5_000,
+    random: () => 0,
+    fetchImpl: async () => {
+      retryCalls += 1;
+      setTimeout(() => backoffController.abort(), 10);
+      return jsonResponse({ detail: "server error" }, { status: 503 });
+    },
+  });
+  const started = Date.now();
+  await assert.rejects(
+    backoffClient.getJson("/sounds/1/", { signal: backoffController.signal }),
+    isFreesoundError("ABORTED")
+  );
+  assert.equal(retryCalls, 1);
+  assert.ok(Date.now() - started < 1_000, "should abort retry sleep promptly");
+});

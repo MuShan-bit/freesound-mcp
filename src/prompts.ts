@@ -1,5 +1,21 @@
+import { completable, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+export const FREESOUND_LICENSE_COMPLETIONS = [
+  "Creative Commons 0",
+  "Attribution",
+  "Attribution NonCommercial",
+] as const;
+
+function completeLicense(value: string): string[] {
+  const query = value.trim().toLowerCase();
+  if (!query) {
+    return [...FREESOUND_LICENSE_COMPLETIONS];
+  }
+  return FREESOUND_LICENSE_COMPLETIONS.filter((license) =>
+    license.toLowerCase().includes(query)
+  );
+}
 
 export function registerPrompts(server: McpServer): void {
   server.registerPrompt(
@@ -8,7 +24,7 @@ export function registerPrompts(server: McpServer): void {
       title: "Plan a Freesound Search",
       description:
         "Create and execute a Freesound search plan for a sound-design or media brief.",
-      argsSchema: {
+      argsSchema: z.object({
         brief: z
           .string()
           .describe("What kind of sound you need and where it will be used"),
@@ -16,11 +32,11 @@ export function registerPrompts(server: McpServer): void {
           .string()
           .optional()
           .describe("Maximum duration in seconds"),
-        license: z
-          .string()
-          .optional()
-          .describe("Required license, e.g. 'Creative Commons 0'"),
-      },
+        license: completable(
+          z.string().describe("Required license, e.g. 'Creative Commons 0'"),
+          completeLicense
+        ).optional(),
+      }),
     },
     (args) => {
       const maxDuration = args.maxDuration?.trim() || "no limit";
@@ -55,15 +71,18 @@ export function registerPrompts(server: McpServer): void {
       title: "Generate Freesound Attribution",
       description:
         "Produce a one-line credit, a credits block, and license obligations for a Freesound sound.",
-      argsSchema: {
+      argsSchema: z.object({
         soundName: z.string().describe("Name of the sound"),
         author: z.string().describe("Uploader username"),
-        license: z.string().describe("License name, e.g. 'Attribution'"),
+        license: completable(
+          z.string().describe("License name, e.g. 'Attribution'"),
+          completeLicense
+        ),
         sourceUrl: z
           .string()
           .optional()
           .describe("Freesound page URL for the sound"),
-      },
+      }),
     },
     (args) => {
       const sourceUrl = args.sourceUrl?.trim() || "https://freesound.org";
@@ -99,14 +118,14 @@ export function registerPrompts(server: McpServer): void {
       title: "Build a Freesound Sound Palette",
       description:
         "Build a layered sound palette (ambience, foley, accents) from Freesound search and similar sounds.",
-      argsSchema: {
+      argsSchema: z.object({
         scene: z.string().describe("Scene, setting, or interaction to sonify"),
         mood: z.string().optional().describe("Desired mood or energy"),
         maxDuration: z
           .string()
           .optional()
           .describe("Maximum duration per sound in seconds"),
-      },
+      }),
     },
     (args) => {
       const mood = args.mood?.trim() || "neutral";

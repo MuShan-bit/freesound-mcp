@@ -5,8 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { VERSION } from "../build/version.js";
 
 const AUDIO = Buffer.from([1, 2, 3, 4, 5, 6]);
@@ -212,5 +212,68 @@ test("the built server handles the full workflow over stdio", async () => {
       server.closeAllConnections();
     });
     rmSync(downloadDir, { recursive: true, force: true });
+  }
+});
+
+test("the built server speaks modern 2026-07-28 stateless protocol over stdio", async () => {
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    response.setHeader("content-type", "application/json");
+    if (url.pathname === "/apiv2/sounds/1/") {
+      response.end(
+        JSON.stringify({
+          id: 1,
+          name: "Rain",
+          description: "Rain on a roof",
+          tags: ["rain"],
+          license: "Creative Commons 0",
+          username: "alice",
+          duration: 2,
+        })
+      );
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ detail: "not found" }));
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [ENTRY_POINT],
+    stderr: "ignore",
+    env: {
+      ...process.env,
+      FREESOUND_API_KEY: "modern-key",
+      FREESOUND_API_BASE_URL: `${baseUrl}/apiv2`,
+    },
+  });
+  const client = new Client(
+    { name: "stdio-modern-test", version: "1.0.0" },
+    { versionNegotiation: { mode: "modern" } }
+  );
+
+  try {
+    await client.connect(transport);
+    assert.equal(client.getServerVersion()?.version, VERSION);
+
+    const toolsRes = await client.listTools();
+    assert.equal(toolsRes.tools.length, 9);
+    assert.equal(toolsRes.cacheScope, "public");
+
+    const sound = await client.callTool({
+      name: "freesound_get_sound",
+      arguments: { soundId: 1 },
+    });
+    assert.notEqual(sound.isError, true);
+    assert.equal(sound.structuredContent.name, "Rain");
+  } finally {
+    await client.close();
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
   }
 });

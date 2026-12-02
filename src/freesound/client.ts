@@ -1,4 +1,10 @@
-import { FreesoundError, errorFromResponse, missingApiKeyError, missingOauthTokenError } from "./errors.js";
+import {
+  FreesoundError,
+  errorFromResponse,
+  missingApiKeyError,
+  missingOauthTokenError,
+  requestAbortedError,
+} from "./errors.js";
 
 const DEFAULT_BASE_URL = "https://freesound.org/apiv2";
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -35,6 +41,8 @@ export interface FetchOptions {
   auth?: AuthMode;
   accept?: string;
   cache?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 function readEnv(name: string): string | undefined {
@@ -78,8 +86,21 @@ export function parseRetryAfter(value: string | null): number | undefined {
   return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(requestAbortedError(signal.reason));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(requestAbortedError(signal?.reason));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**
@@ -180,11 +201,28 @@ export class FreesoundClient {
     return { Authorization: `Token ${apiKey}` };
   }
 
-  async #fetchOnce(url: string, headers: Record<string, string>): Promise<Response> {
+  async #fetchOnce(
+    url: string,
+    headers: Record<string, string>,
+    signal?: AbortSignal,
+    overrideTimeoutMs?: number
+  ): Promise<Response> {
+    if (signal?.aborted) {
+      throw requestAbortedError(signal.reason);
+    }
+
     const fetchImpl: typeof fetch = this.#options.fetchImpl ?? globalThis.fetch;
     const controller = new AbortController();
-    const timeoutMs = this.timeoutMs;
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutMs = overrideTimeoutMs ?? this.timeoutMs;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = (): void => {
+      controller.abort(signal?.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     try {
       return await fetchImpl(url, {
@@ -194,7 +232,10 @@ export class FreesoundClient {
         redirect: "follow",
       });
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (signal?.aborted && !timedOut) {
+        throw requestAbortedError(error);
+      }
+      if (timedOut || controller.signal.aborted) {
         throw new FreesoundError(`Freesound request timed out after ${timeoutMs}ms.`, {
           code: "TIMEOUT",
           retryable: true,
@@ -207,13 +248,18 @@ export class FreesoundClient {
       );
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 
   async #sleepBeforeRetry(
     attempt: number,
-    retryAfterSeconds: number | undefined
+    retryAfterSeconds: number | undefined,
+    signal?: AbortSignal
   ): Promise<void> {
+    if (signal?.aborted) {
+      throw requestAbortedError(signal.reason);
+    }
     const delay =
       retryAfterSeconds !== undefined
         ? Math.min(retryAfterSeconds * 1000, MAX_RETRY_DELAY_MS)
@@ -221,11 +267,21 @@ export class FreesoundClient {
             this.retryBaseMs * 2 ** attempt + Math.floor((this.#options.random ?? Math.random)() * 250),
             MAX_RETRY_DELAY_MS
           );
-    await (this.#options.sleep ?? defaultSleep)(delay);
+    if (this.#options.sleep) {
+      await this.#options.sleep(delay);
+      if (signal?.aborted) {
+        throw requestAbortedError(signal.reason);
+      }
+      return;
+    }
+    await defaultSleep(delay, signal);
   }
 
   async fetch(pathOrUrl: string, options: FetchOptions = {}): Promise<Response> {
-    const { params, auth = "token", accept } = options;
+    const { params, auth = "token", accept, signal, timeoutMs } = options;
+    if (signal?.aborted) {
+      throw requestAbortedError(signal.reason);
+    }
     const url = this.buildUrl(pathOrUrl, params);
     const headers: Record<string, string> = { ...this.#authHeaders(auth) };
     if (accept) {
@@ -236,12 +292,15 @@ export class FreesoundClient {
     let attempt = 0;
 
     for (;;) {
+      if (signal?.aborted) {
+        throw requestAbortedError(signal.reason);
+      }
       let response: Response;
       try {
-        response = await this.#fetchOnce(url, headers);
+        response = await this.#fetchOnce(url, headers, signal, timeoutMs);
       } catch (error) {
         if (error instanceof FreesoundError && error.retryable && attempt < maxRetries) {
-          await this.#sleepBeforeRetry(attempt, undefined);
+          await this.#sleepBeforeRetry(attempt, undefined, signal);
           attempt += 1;
           continue;
         }
@@ -257,7 +316,7 @@ export class FreesoundClient {
         if (response.body) {
           await response.body.cancel().catch(() => undefined);
         }
-        await this.#sleepBeforeRetry(attempt, retryAfter);
+        await this.#sleepBeforeRetry(attempt, retryAfter, signal);
         attempt += 1;
         continue;
       }
@@ -305,6 +364,9 @@ export class FreesoundClient {
   }
 
   async getJson<T>(pathOrUrl: string, options: FetchOptions = {}): Promise<T> {
+    if (options.signal?.aborted) {
+      throw requestAbortedError(options.signal.reason);
+    }
     const auth = options.auth ?? "token";
     const ttlMs = this.cacheTtlMs;
     const useCache = options.cache !== false && auth !== "oauth" && ttlMs > 0;

@@ -375,11 +375,13 @@ export function toSearchResult(
 
 export async function searchSounds(
   input: SearchSoundsInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<SearchResult> {
   const normalized = normalizeSearchInput(input);
   const data = await client.getJson<SearchData>("/search/text/", {
     params: buildSearchParams(normalized),
+    signal: options.signal,
   });
   return toSearchResult(data, normalized.page, normalized.pageSize);
 }

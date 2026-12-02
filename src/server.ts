@@ -1,7 +1,7 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getSoundAnalysis } from "./freesound/analysis.js";
+import { defaultClient, type FreesoundClient } from "./freesound/client.js";
 import { getPack } from "./freesound/packs.js";
 import { searchSounds } from "./freesound/search.js";
 import { getSimilarSounds } from "./freesound/similar.js";
@@ -30,6 +30,19 @@ const SERVER_INSTRUCTIONS =
   "Freesound. Always report the license and author returned with each sound, " +
   "and only download audio when the user asked for it.";
 
+const DEFAULT_MAX_TOOL_INPUT_ELEMENTS = 200;
+const STATIC_LIST_CACHE_HINT = {
+  ttlMs: 3_600_000,
+  cacheScope: "public" as const,
+};
+
+export interface CreateServerOptions {
+  /** Optional Freesound API client instance (defaults to the shared process client). */
+  client?: FreesoundClient;
+  /** Maximum combined array elements and object members in a single tools/call payload. */
+  maxToolInputElements?: number;
+}
+
 const SOUND_SUMMARY_SCHEMA = z.object({
   id: z.number().describe("Sound ID"),
   name: z.string().describe("Sound name"),
@@ -47,15 +60,15 @@ const SOUND_SUMMARY_SCHEMA = z.object({
   score: z.number().optional().describe("Search relevance score"),
 });
 
-const SEARCH_RESULT_SHAPE = {
+const SEARCH_RESULT_SCHEMA = z.object({
   count: z.number().describe("Total number of matching sounds"),
   page: z.number().describe("Current page number"),
   pageSize: z.number().describe("Results per page"),
   totalPages: z.number().describe("Total number of pages"),
   results: z.array(SOUND_SUMMARY_SCHEMA),
-};
+});
 
-const SOUND_DETAILS_SHAPE = {
+const SOUND_DETAILS_SCHEMA = z.object({
   id: z.number().describe("Sound ID"),
   name: z.string().describe("Sound name"),
   description: z.string().describe("Uploader description"),
@@ -97,7 +110,7 @@ const SOUND_DETAILS_SHAPE = {
     .string()
     .optional()
     .describe("Uploader preference for generative AI training"),
-};
+});
 
 const PACK_SUMMARY_SCHEMA = z.object({
   id: z.number().describe("Pack ID"),
@@ -121,7 +134,7 @@ const PACK_LIST_RESULT_SCHEMA = z.object({
   results: z.array(PACK_SUMMARY_SCHEMA),
 });
 
-const PACK_DETAILS_SHAPE = {
+const PACK_DETAILS_SCHEMA = z.object({
   id: z.number().describe("Pack ID"),
   name: z.string().describe("Pack name"),
   username: z.string().describe("Pack creator username"),
@@ -134,13 +147,12 @@ const PACK_DETAILS_SHAPE = {
     .optional()
     .describe("Pack ZIP download endpoint (requires OAuth2)"),
   soundsUrl: z.string().optional().describe("Pack sounds API URL"),
-  sounds: z
-    .object(SEARCH_RESULT_SHAPE)
-    .optional()
-    .describe("Paginated list of sounds inside this pack"),
-};
+  sounds: SEARCH_RESULT_SCHEMA.optional().describe(
+    "Paginated list of sounds inside this pack"
+  ),
+});
 
-const SOUND_ANALYSIS_SHAPE = {
+const SOUND_ANALYSIS_SCHEMA = z.object({
   soundId: z.number().describe("Freesound sound ID"),
   name: z.string().describe("Sound name"),
   duration: z.number().describe("Sound duration in seconds"),
@@ -179,9 +191,9 @@ const SOUND_ANALYSIS_SHAPE = {
   boominess: z.number().optional().describe("Perceptual boominess score (0-100)"),
   sharpness: z.number().optional().describe("Perceptual sharpness score (0-100)"),
   reverb: z.boolean().optional().describe("Whether significant reverb is detected"),
-};
+});
 
-const USER_PROFILE_SHAPE = {
+const USER_PROFILE_SCHEMA = z.object({
   username: z.string().describe("Freesound username"),
   url: z.string().optional().describe("Freesound profile URL"),
   about: z.string().optional().describe("User biography"),
@@ -193,9 +205,9 @@ const USER_PROFILE_SHAPE = {
   packs: PACK_LIST_RESULT_SCHEMA.optional().describe(
     "Paginated list of packs created by this user"
   ),
-};
+});
 
-const DOWNLOAD_RESULT_SHAPE = {
+const DOWNLOAD_RESULT_SCHEMA = z.object({
   filePath: z.string().describe("Absolute path of the saved file"),
   soundId: z.number().describe("Freesound sound ID"),
   name: z.string().describe("Sound name"),
@@ -219,7 +231,7 @@ const DOWNLOAD_RESULT_SHAPE = {
     .string()
     .optional()
     .describe("Path to freesound-manifest.json when writeAttribution is enabled"),
-};
+});
 
 const ATTRIBUTION_ENTRY_SCHEMA = z.object({
   soundId: z.number().describe("Freesound sound ID"),
@@ -233,6 +245,39 @@ const ATTRIBUTION_ENTRY_SCHEMA = z.object({
   downloadedAt: z.string().optional().describe("ISO timestamp when recorded"),
 });
 
+const BATCH_DOWNLOAD_RESULT_SCHEMA = z.object({
+  downloadDir: z.string().describe("Resolved target download directory"),
+  total: z.number().describe("Total unique sound IDs requested"),
+  succeeded: z.number().describe("Number of sounds downloaded or skipped cleanly"),
+  failed: z.number().describe("Number of sounds that failed to download"),
+  skipped: z.number().describe("Number of existing files skipped"),
+  results: z.array(DOWNLOAD_RESULT_SCHEMA),
+  errors: z.array(
+    z.object({
+      soundId: z.number().describe("Sound ID that failed"),
+      error: z.string().describe("Error description"),
+    })
+  ),
+  creditsPath: z.string().optional().describe("Path to generated CREDITS.md"),
+  manifestPath: z
+    .string()
+    .optional()
+    .describe("Path to generated freesound-manifest.json"),
+});
+
+const GENERATE_CREDITS_RESULT_SCHEMA = z.object({
+  entries: z.array(ATTRIBUTION_ENTRY_SCHEMA),
+  markdown: z.string().describe("Rendered CREDITS.md markdown"),
+  hasNonCommercial: z
+    .boolean()
+    .describe("True if any sound uses an Attribution NonCommercial license"),
+  creditsPath: z.string().optional().describe("Path to written CREDITS.md"),
+  manifestPath: z
+    .string()
+    .optional()
+    .describe("Path to written freesound-manifest.json"),
+});
+
 function errorResult(error: unknown): CallToolResult {
   const message = error instanceof Error ? error.message : String(error);
   return {
@@ -241,7 +286,9 @@ function errorResult(error: unknown): CallToolResult {
   };
 }
 
-function jsonResult(structuredContent: object): CallToolResult {
+function jsonResult<T extends Record<string, unknown>>(
+  structuredContent: T
+): CallToolResult {
   return {
     content: [
       {
@@ -249,14 +296,26 @@ function jsonResult(structuredContent: object): CallToolResult {
         text: JSON.stringify(structuredContent, null, 2),
       },
     ],
-    structuredContent: structuredContent as Record<string, unknown>,
+    structuredContent,
   };
 }
 
-export function createServer(): McpServer {
+export function createServer(options: CreateServerOptions = {}): McpServer {
+  const client = options.client ?? defaultClient;
   const server = new McpServer(
     { name: SERVER_NAME, version: VERSION },
-    { instructions: SERVER_INSTRUCTIONS }
+    {
+      instructions: SERVER_INSTRUCTIONS,
+      maxToolInputElements:
+        options.maxToolInputElements ?? DEFAULT_MAX_TOOL_INPUT_ELEMENTS,
+      cacheHints: {
+        "server/discover": STATIC_LIST_CACHE_HINT,
+        "tools/list": STATIC_LIST_CACHE_HINT,
+        "prompts/list": STATIC_LIST_CACHE_HINT,
+        "resources/list": STATIC_LIST_CACHE_HINT,
+        "resources/templates/list": STATIC_LIST_CACHE_HINT,
+      },
+    }
   );
 
   server.registerTool(
@@ -267,7 +326,7 @@ export function createServer(): McpServer {
         "Search Freesound for Creative Commons sounds by keywords, duration, " +
         "license, tags, file type, category, or uploader. Results are paginated " +
         "and can be sorted by relevance, duration, date, downloads, or rating.",
-      inputSchema: {
+      inputSchema: z.object({
         query: z
           .string()
           .describe("Search keywords. Use an empty string to browse all sounds."),
@@ -388,14 +447,16 @@ export function createServer(): McpServer {
           .describe(
             "Optional raw Freesound Solr filter expression appended to structured filters"
           ),
-      },
-      outputSchema: SEARCH_RESULT_SHAPE,
+      }),
+      outputSchema: SEARCH_RESULT_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await searchSounds(args);
-        return jsonResult(result);
+        const result = await searchSounds(args, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -409,7 +470,7 @@ export function createServer(): McpServer {
       description:
         "Find sounds that are acoustically or semantically similar to a reference " +
         "Freesound sound. Results include relevance scores and support pagination.",
-      inputSchema: {
+      inputSchema: z.object({
         soundId: z
           .number()
           .int()
@@ -432,14 +493,16 @@ export function createServer(): McpServer {
           .enum(SIMILARITY_SPACES)
           .optional()
           .describe("Similarity embedding space (default: API default)"),
-      },
-      outputSchema: SEARCH_RESULT_SHAPE,
+      }),
+      outputSchema: SEARCH_RESULT_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await getSimilarSounds(args);
-        return jsonResult(result);
+        const result = await getSimilarSounds(args, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -454,16 +517,18 @@ export function createServer(): McpServer {
         "Get detailed metadata for a single Freesound sound: description, author, " +
         "tags, license, technical audio properties, preview URLs, waveform and " +
         "spectrogram images, and the original download endpoint.",
-      inputSchema: {
+      inputSchema: z.object({
         soundId: z.number().int().positive().describe("Freesound sound ID"),
-      },
-      outputSchema: SOUND_DETAILS_SHAPE,
+      }),
+      outputSchema: SOUND_DETAILS_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const details = await getSound(args.soundId);
-        return jsonResult(details);
+        const details = await getSound(args.soundId, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...details });
       } catch (error) {
         return errorResult(error);
       }
@@ -478,7 +543,7 @@ export function createServer(): McpServer {
         "Download a Freesound sound to the local filesystem and return the absolute " +
         "path and file metadata. 'hq'/'lq' fetch MP3 or OGG previews; 'original' " +
         "fetches the uploaded file and requires FREESOUND_OAUTH_TOKEN.",
-      inputSchema: {
+      inputSchema: z.object({
         soundId: z.number().int().positive().describe("ID of the sound to download"),
         quality: z
           .enum(AUDIO_QUALITIES)
@@ -518,22 +583,25 @@ export function createServer(): McpServer {
           .describe(
             "Update CREDITS.md and freesound-manifest.json in downloadDir after saving (default false)"
           ),
-      },
-      outputSchema: DOWNLOAD_RESULT_SHAPE,
+      }),
+      outputSchema: DOWNLOAD_RESULT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args) => {
       try {
-        const result = await downloadSound({
-          soundId: args.soundId,
-          quality: args.quality,
-          previewFormat: args.previewFormat,
-          filename: args.filename,
-          downloadDir: args.downloadDir,
-          conflictStrategy: args.conflictStrategy,
-          writeAttribution: args.writeAttribution,
-        });
-        return jsonResult(result);
+        const result = await downloadSound(
+          {
+            soundId: args.soundId,
+            quality: args.quality,
+            previewFormat: args.previewFormat,
+            filename: args.filename,
+            downloadDir: args.downloadDir,
+            conflictStrategy: args.conflictStrategy,
+            writeAttribution: args.writeAttribution,
+          },
+          client
+        );
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -548,7 +616,7 @@ export function createServer(): McpServer {
         "Download multiple Freesound sounds (up to 25 per call) with bounded concurrency " +
         "and per-item error isolation. Automatically generates CREDITS.md and " +
         "freesound-manifest.json in the download directory by default.",
-      inputSchema: {
+      inputSchema: z.object({
         soundIds: z
           .array(z.number().int().positive())
           .min(1)
@@ -594,32 +662,14 @@ export function createServer(): McpServer {
           .describe(
             "Generate/update CREDITS.md and freesound-manifest.json in downloadDir (default true)"
           ),
-      },
-      outputSchema: {
-        downloadDir: z.string().describe("Resolved target download directory"),
-        total: z.number().describe("Total unique sound IDs requested"),
-        succeeded: z.number().describe("Number of sounds downloaded or skipped cleanly"),
-        failed: z.number().describe("Number of sounds that failed to download"),
-        skipped: z.number().describe("Number of existing files skipped"),
-        results: z.array(z.object(DOWNLOAD_RESULT_SHAPE)),
-        errors: z.array(
-          z.object({
-            soundId: z.number().describe("Sound ID that failed"),
-            error: z.string().describe("Error description"),
-          })
-        ),
-        creditsPath: z.string().optional().describe("Path to generated CREDITS.md"),
-        manifestPath: z
-          .string()
-          .optional()
-          .describe("Path to generated freesound-manifest.json"),
-      },
+      }),
+      outputSchema: BATCH_DOWNLOAD_RESULT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args) => {
       try {
-        const result = await batchDownloadSounds(args);
-        return jsonResult(result);
+        const result = await batchDownloadSounds(args, client);
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -634,7 +684,7 @@ export function createServer(): McpServer {
         "Generate Creative Commons attribution markdown (CREDITS.md) and a structured " +
         "manifest (freesound-manifest.json) from a list of sound IDs and/or an existing " +
         "download directory, flagging any NonCommercial licenses.",
-      inputSchema: {
+      inputSchema: z.object({
         soundIds: z
           .array(z.number().int().positive())
           .max(25)
@@ -652,25 +702,16 @@ export function createServer(): McpServer {
           .describe(
             "Write CREDITS.md and freesound-manifest.json to disk (defaults to true when downloadDir is supplied)"
           ),
-      },
-      outputSchema: {
-        entries: z.array(ATTRIBUTION_ENTRY_SCHEMA),
-        markdown: z.string().describe("Rendered CREDITS.md markdown"),
-        hasNonCommercial: z
-          .boolean()
-          .describe("True if any sound uses an Attribution NonCommercial license"),
-        creditsPath: z.string().optional().describe("Path to written CREDITS.md"),
-        manifestPath: z
-          .string()
-          .optional()
-          .describe("Path to written freesound-manifest.json"),
-      },
+      }),
+      outputSchema: GENERATE_CREDITS_RESULT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await generateCredits(args);
-        return jsonResult(result);
+        const result = await generateCredits(args, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -684,7 +725,7 @@ export function createServer(): McpServer {
       description:
         "Get metadata for a Freesound sound pack and optionally list the sounds " +
         "inside it with pagination. Useful for finding matching sounds from the same recording session.",
-      inputSchema: {
+      inputSchema: z.object({
         packId: z.number().int().positive().describe("Freesound pack ID"),
         includeSounds: z
           .boolean()
@@ -704,14 +745,16 @@ export function createServer(): McpServer {
           .max(150)
           .optional()
           .describe("Pack sounds per page, 1-150 (default 15)"),
-      },
-      outputSchema: PACK_DETAILS_SHAPE,
+      }),
+      outputSchema: PACK_DETAILS_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await getPack(args);
-        return jsonResult(result);
+        const result = await getPack(args, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -726,16 +769,18 @@ export function createServer(): McpServer {
         "Get AudioCommons acoustic analysis for a sound without downloading it: " +
         "tempo (BPM), tonality/key, dominant pitch, loudness (LUFS), dynamic range, " +
         "loop/single-event flags, and timbral descriptors (brightness, warmth, hardness, etc.).",
-      inputSchema: {
+      inputSchema: z.object({
         soundId: z.number().int().positive().describe("Freesound sound ID"),
-      },
-      outputSchema: SOUND_ANALYSIS_SHAPE,
+      }),
+      outputSchema: SOUND_ANALYSIS_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await getSoundAnalysis(args.soundId);
-        return jsonResult(result);
+        const result = await getSoundAnalysis(args.soundId, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
@@ -748,7 +793,7 @@ export function createServer(): McpServer {
       title: "Freesound User Profile",
       description:
         "Get a Freesound creator's public profile and optionally list their curated sound packs.",
-      inputSchema: {
+      inputSchema: z.object({
         username: z.string().min(1).describe("Freesound uploader username"),
         includePacks: z
           .boolean()
@@ -768,21 +813,23 @@ export function createServer(): McpServer {
           .max(150)
           .optional()
           .describe("User packs per page, 1-150 (default 15)"),
-      },
-      outputSchema: USER_PROFILE_SHAPE,
+      }),
+      outputSchema: USER_PROFILE_SCHEMA,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async (args, ctx) => {
       try {
-        const result = await getUser(args);
-        return jsonResult(result);
+        const result = await getUser(args, client, {
+          signal: ctx.mcpReq.signal,
+        });
+        return jsonResult({ ...result });
       } catch (error) {
         return errorResult(error);
       }
     }
   );
 
-  registerResources(server);
+  registerResources(server, client);
   registerPrompts(server);
 
   return server;

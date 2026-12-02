@@ -1,6 +1,17 @@
-import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
+import { defaultClient, type FreesoundClient } from "./freesound/client.js";
 import { getPack } from "./freesound/packs.js";
 import { getSound } from "./freesound/sounds.js";
+
+const STATIC_GUIDE_CACHE_HINT = {
+  ttlMs: 3_600_000,
+  cacheScope: "public" as const,
+};
+
+const DYNAMIC_METADATA_CACHE_HINT = {
+  ttlMs: 60_000,
+  cacheScope: "public" as const,
+};
 
 const LICENSING_GUIDE = `# Freesound licenses and attribution
 
@@ -82,7 +93,10 @@ function parseNumericId(uri: URL, resourceKind: "sound" | "pack"): number {
   return id;
 }
 
-export function registerResources(server: McpServer): void {
+export function registerResources(
+  server: McpServer,
+  client: FreesoundClient = defaultClient
+): void {
   server.registerResource(
     "freesound-license-guide",
     "freesound://guides/licensing",
@@ -91,6 +105,7 @@ export function registerResources(server: McpServer): void {
       description:
         "Creative Commons license rules and an attribution template for Freesound sounds.",
       mimeType: "text/markdown",
+      cacheHint: STATIC_GUIDE_CACHE_HINT,
     },
     async (uri) => ({
       contents: [
@@ -111,6 +126,7 @@ export function registerResources(server: McpServer): void {
       description:
         "Keyword syntax, filters, sorting, pagination, and follow-up tools for Freesound searches.",
       mimeType: "text/markdown",
+      cacheHint: STATIC_GUIDE_CACHE_HINT,
     },
     async (uri) => ({
       contents: [
@@ -131,9 +147,12 @@ export function registerResources(server: McpServer): void {
       description:
         "Detailed JSON metadata for a Freesound sound, addressed by freesound://sounds/<id>.",
       mimeType: "application/json",
+      cacheHint: DYNAMIC_METADATA_CACHE_HINT,
     },
-    async (uri) => {
-      const details = await getSound(parseNumericId(uri, "sound"));
+    async (uri, _variables, ctx) => {
+      const details = await getSound(parseNumericId(uri, "sound"), client, {
+        signal: ctx.mcpReq.signal,
+      });
       return {
         contents: [
           {
@@ -154,12 +173,17 @@ export function registerResources(server: McpServer): void {
       description:
         "Detailed JSON metadata and first page of sounds for a Freesound pack, addressed by freesound://packs/<id>.",
       mimeType: "application/json",
+      cacheHint: DYNAMIC_METADATA_CACHE_HINT,
     },
-    async (uri) => {
-      const pack = await getPack({
-        packId: parseNumericId(uri, "pack"),
-        includeSounds: true,
-      });
+    async (uri, _variables, ctx) => {
+      const pack = await getPack(
+        {
+          packId: parseNumericId(uri, "pack"),
+          includeSounds: true,
+        },
+        client,
+        { signal: ctx.mcpReq.signal }
+      );
       return {
         contents: [
           {

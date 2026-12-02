@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createServer } from "./server.js";
 import { VERSION } from "./version.js";
 
-async function main(): Promise<void> {
-  const server = createServer();
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+function main(): void {
+  const handle = serveStdio(() => createServer(), {
+    onerror: (error) => {
+      console.error("Freesound MCP server error:", error);
+    },
+  });
   console.error(`Freesound MCP server ${VERSION} running on stdio`);
 
   let shuttingDown = false;
@@ -17,7 +19,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     console.error(`Received ${signal}, shutting down...`);
     try {
-      await server.close();
+      await handle.close();
     } finally {
       process.exit(0);
     }
@@ -31,7 +33,9 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((error: unknown) => {
+try {
+  main();
+} catch (error: unknown) {
   console.error("Fatal error in main():", error);
   process.exit(1);
-});
+}

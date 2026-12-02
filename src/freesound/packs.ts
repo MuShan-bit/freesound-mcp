@@ -94,7 +94,8 @@ export function toPackListResult(
 
 export async function getPack(
   input: GetPackInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<PackDetails> {
   assertPackId(input.packId);
   const includeSounds = input.includeSounds ?? true;
@@ -102,7 +103,9 @@ export async function getPack(
     ? normalizePagination(input.page, input.pageSize)
     : undefined;
 
-  const rawPack = await client.getJson<RawPack>(`/packs/${input.packId}/`);
+  const rawPack = await client.getJson<RawPack>(`/packs/${input.packId}/`, {
+    signal: options.signal,
+  });
   if (!rawPack || typeof rawPack.id !== "number") {
     throw new FreesoundError("Freesound returned an unexpected pack response.", {
       code: "INVALID_RESPONSE",
@@ -122,7 +125,7 @@ export async function getPack(
     params.set("page_size", String(pagination.pageSize));
     const soundsData = await client.getJson<SearchData>(
       `/packs/${input.packId}/sounds/`,
-      { params }
+      { params, signal: options.signal }
     );
     details.sounds = toSearchResult(soundsData, pagination.page, pagination.pageSize);
   }

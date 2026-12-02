@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { InMemoryTransport, createMcpHandler } from "@modelcontextprotocol/server";
+import { FreesoundClient } from "../build/freesound/client.js";
 import { createServer } from "../build/server.js";
 import { VERSION } from "../build/version.js";
 import {
@@ -558,5 +559,112 @@ test("API failures become friendly isError results", async () => {
     await client.close();
     await server.close();
     restoreKey();
+  }
+});
+
+test("supports injected FreesoundClient and enforces maxToolInputElements", async () => {
+  let hits = 0;
+  const isolatedClient = new FreesoundClient({
+    apiKey: "injected-key",
+    baseUrl: "https://injected.example/apiv2",
+    fetchImpl: async (url, init) => {
+      hits += 1;
+      assert.equal(init.headers.Authorization, "Token injected-key");
+      assert.match(url, /^https:\/\/injected\.example\/apiv2\/search\/text\//);
+      return jsonResponse({ count: 0, results: [] });
+    },
+  });
+
+  const server = createServer({ client: isolatedClient, maxToolInputElements: 5 });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "isolated-test", version: "1.0.0" });
+  await client.connect(clientTransport);
+
+  try {
+    const ok = await client.callTool({
+      name: "freesound_search",
+      arguments: { query: "rain", tags: ["a", "b"] },
+    });
+    assert.notEqual(ok.isError, true);
+    assert.equal(hits, 1);
+
+    const oversized = await client.callTool({
+      name: "freesound_search",
+      arguments: { query: "rain", tags: ["1", "2", "3", "4", "5", "6"] },
+    });
+    assert.equal(oversized.isError, true);
+    assert.match(oversized.content[0].text, /maximum of 5 elements/i);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("serves stateless 2026-07-28 protocol with discovery and cacheHints via createMcpHandler", async () => {
+  const clientImpl = new FreesoundClient({
+    apiKey: "stateless-key",
+    baseUrl: "https://stateless.example/apiv2",
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/apiv2/sounds/7/") {
+        return jsonResponse({
+          id: 7,
+          name: "Wind Chime",
+          description: "Gentle wind chime",
+          tags: ["chime"],
+          license: "Creative Commons 0",
+          username: "alice",
+          duration: 3.2,
+        });
+      }
+      return new Response("", { status: 404 });
+    },
+  });
+
+  const handler = createMcpHandler(() => createServer({ client: clientImpl }));
+  const transport = new StreamableHTTPClientTransport(new URL("https://mcp.local/mcp"), {
+    fetch: (input, init) => handler.fetch(new Request(input, init)),
+  });
+  const client = new Client(
+    { name: "modern-client", version: "1.0.0" },
+    { versionNegotiation: { mode: "modern" } }
+  );
+
+  try {
+    await client.connect(transport);
+    assert.equal(client.getServerVersion()?.version, VERSION);
+
+    const toolsRes = await client.listTools();
+    assert.equal(toolsRes.tools.length, 9);
+    assert.equal(toolsRes.ttlMs, 3_600_000);
+    assert.equal(toolsRes.cacheScope, "public");
+
+    const promptsRes = await client.listPrompts();
+    assert.equal(promptsRes.ttlMs, 3_600_000);
+    assert.equal(promptsRes.cacheScope, "public");
+
+    const resourcesRes = await client.listResources();
+    assert.equal(resourcesRes.ttlMs, 3_600_000);
+    assert.equal(resourcesRes.cacheScope, "public");
+
+    const guide = await client.readResource({ uri: "freesound://guides/licensing" });
+    assert.equal(guide.ttlMs, 3_600_000);
+    assert.equal(guide.cacheScope, "public");
+
+    const soundRes = await client.readResource({ uri: "freesound://sounds/7" });
+    assert.equal(soundRes.ttlMs, 60_000);
+    assert.equal(soundRes.cacheScope, "public");
+    assert.equal(JSON.parse(soundRes.contents[0].text).name, "Wind Chime");
+
+    const toolCall = await client.callTool({
+      name: "freesound_get_sound",
+      arguments: { soundId: 7 },
+    });
+    assert.notEqual(toolCall.isError, true);
+    assert.equal(toolCall.structuredContent.name, "Wind Chime");
+  } finally {
+    await client.close();
+    await handler.close();
   }
 });

@@ -41,16 +41,17 @@ export function buildSimilarParams(input: SimilarSoundsInput): URLSearchParams {
 
 export async function getSimilarSounds(
   input: SimilarSoundsInput,
-  client: FreesoundClient = defaultClient
+  client: FreesoundClient = defaultClient,
+  options: { signal?: AbortSignal } = {}
 ): Promise<SearchResult> {
   const { page, pageSize } = normalizePagination(input.page, input.pageSize);
   const data = await client.getJson<SearchData>(
     `/sounds/${input.soundId}/similar/`,
-    { params: buildSimilarParams(input) }
+    { params: buildSimilarParams(input), signal: options.signal }
   );
   const result = toSearchResult(data, page, pageSize);
   if (result.count === 0 && result.results.length === 0) {
-    const reference = await getRawSound(input.soundId, client, "id");
+    const reference = await getRawSound(input.soundId, client, "id", options);
     if (!reference || typeof reference.id !== "number") {
       throw new FreesoundError("Freesound returned an unexpected sound response.", {
         code: "INVALID_RESPONSE",

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createServer } from "../build/server.js";
 
 async function connect() {
@@ -75,6 +75,47 @@ test("renders the attribution prompt with source information", async () => {
     assert.match(text, /alice/);
     assert.match(text, /Attribution/);
     assert.match(text, /https:\/\/freesound.org\/s\/42\//);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("supports license autocompletion on prompts via completable()", async () => {
+  const { server, client } = await connect();
+  try {
+    const all = await client.complete({
+      ref: { type: "ref/prompt", name: "freesound_search_plan" },
+      argument: { name: "license", value: "" },
+    });
+    assert.deepEqual(all.completion.values, [
+      "Creative Commons 0",
+      "Attribution",
+      "Attribution NonCommercial",
+    ]);
+
+    const filtered = await client.complete({
+      ref: { type: "ref/prompt", name: "freesound_search_plan" },
+      argument: { name: "license", value: "att" },
+    });
+    assert.deepEqual(filtered.completion.values, [
+      "Attribution",
+      "Attribution NonCommercial",
+    ]);
+
+    const attributionPrompt = await client.complete({
+      ref: { type: "ref/prompt", name: "freesound_license_attribution" },
+      argument: { name: "license", value: "NonCommercial" },
+    });
+    assert.deepEqual(attributionPrompt.completion.values, [
+      "Attribution NonCommercial",
+    ]);
+
+    const none = await client.complete({
+      ref: { type: "ref/prompt", name: "freesound_search_plan" },
+      argument: { name: "license", value: "GPL" },
+    });
+    assert.deepEqual(none.completion.values, []);
   } finally {
     await client.close();
     await server.close();
