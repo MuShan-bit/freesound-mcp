@@ -23,6 +23,7 @@
     "start": "node build/index.js",
     "test": "npm run build && node scripts/run-tests.mjs",
     "check:version": "node scripts/check-version.mjs",
+    "check:release": "node scripts/check-release.mjs",
     "prepublishOnly": "npm run typecheck && npm run check:version && npm test"
   },
   "keywords": [

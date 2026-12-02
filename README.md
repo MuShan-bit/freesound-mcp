@@ -443,11 +443,21 @@ Freesound.
 
 ```bash
 npm ci
-npm run build       # compile TypeScript to build/
-npm run typecheck   # type-check without emitting
-npm test            # build + run the node:test suite
-npm start           # run the compiled stdio server
+npm run build         # compile TypeScript to build/
+npm run typecheck     # type-check without emitting
+npm run check:version # verify local package.json / server.json / lhm.plugin.json versions
+npm run check:release # verify remote npm, MCP Registry, LobeHub, and Glama sync
+npm test              # build + run the node:test suite
+npm start             # run the compiled stdio server
 ```
+
+> **Directory sync notes:** Pushing a `v*` tag publishes to npm and the Official
+> MCP Registry (with retry and `isLatest` verification) and runs a post-publish
+> `sync-registries` check. LobeHub MCP and Glama refresh via external crawlers
+> (or optional `LOBEHUB_REFRESH_URL` / `GLAMA_REFRESH_URL` repository secrets);
+> run `npm run check:release` or trigger the **Verify Release Registries**
+> workflow to catch stale directory listings and trigger a manual re-index if
+> needed.
 
 The test suite uses Node's built-in test runner and mocks `fetch`, so it runs
 offline without a Freesound API key. The runner collects `*.test.js` files
@@ -470,6 +480,7 @@ Project layout:
 - `src/resources.ts` — MCP resources and sound/pack metadata templates
 - `src/prompts.ts` — MCP prompt templates
 - `scripts/check-version.mjs` — release metadata version consistency check
+- `scripts/check-release.mjs` — remote registry sync check for npm, MCP Registry, LobeHub, and Glama
 - `scripts/extract-release-notes.mjs` — changelog section extractor for GitHub Releases
 - `server.json` — official MCP Registry metadata
 - `lhm.plugin.json` — LobeHub MCP Marketplace metadata

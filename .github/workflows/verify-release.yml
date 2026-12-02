@@ -1,0 +1,39 @@
+name: Verify Release Registries
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected version to verify (defaults to package.json version)"
+        required: false
+        type: string
+  schedule:
+    # Weekly Monday 08:00 UTC check to detect stale LobeHub / Glama indexes
+    - cron: "0 8 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check local version metadata
+        run: npm run check:version
+
+      - name: Check remote registries (strict)
+        run: |
+          set -euo pipefail
+          args=(--strict-crawlers)
+          if [[ -n "${{ inputs.version }}" ]]; then
+            args+=(--version "${{ inputs.version }}")
+          fi
+          node scripts/check-release.mjs "${args[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"

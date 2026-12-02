@@ -401,9 +401,12 @@ npm ci
 npm run build         # 编译 TypeScript 到 build/
 npm run typecheck     # 仅类型检查不输出产物
 npm run check:version # 校验 package.json / server.json / lhm.plugin.json 版本一致
+npm run check:release # 校验远端 npm / MCP Registry / LobeHub / Glama 同步状态
 npm test              # 构建并运行全部 node:test 测试套件
 npm start             # 启动编译后的 stdio 服务
 ```
+
+> **目录同步说明：** 推送 `v*` 标签会自动发布至 npm 与 Official MCP Registry（含失败重试及 `isLatest` 发布后校验），并在 `sync-registries` 中汇总检查各目录状态。LobeHub MCP 与 Glama 依赖外部爬虫刷新（也可配置仓库 Secret `LOBEHUB_REFRESH_URL` / `GLAMA_REFRESH_URL` 自动触发）；发布后可运行 `npm run check:release` 或手动/定期执行 **Verify Release Registries** workflow 排查滞后目录并按需手动刷新。
 
 测试套件使用 Node 原生 `node:test` 并 mock 了 `fetch`，无需真实 Freesound API Key 即可离线运行。CI 会在 Node.js 20、22、24 上自动验证全部测试与版本一致性。
 
@@ -423,6 +426,7 @@ npm start             # 启动编译后的 stdio 服务
 - `src/resources.ts` — MCP 静态资源与音效/音效包资源模板
 - `src/prompts.ts` — MCP 提示词模板
 - `scripts/check-version.mjs` — 发布元数据版本一致性校验脚本
+- `scripts/check-release.mjs` — 远端 npm / MCP Registry / LobeHub / Glama 同步校验脚本
 - `scripts/extract-release-notes.mjs` — 从 `CHANGELOG.md` 提取 GitHub Release 说明
 - `server.json` — 官方 MCP Registry 元数据
 - `lhm.plugin.json` — LobeHub MCP Marketplace 元数据
