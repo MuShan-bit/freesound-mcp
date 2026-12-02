@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-02
+
+### Fixed
+
+- **`freesound_batch_download` 默认启用 45s 软超时保护，避免触发客户端 `-32001` 超时** ([#8](https://github.com/MuShan-bit/freesound-mcp/issues/8), [`9500999`](https://github.com/MuShan-bit/freesound-mcp/commit/9500999)):
+  - 新增 `DEFAULT_BATCH_TIMEOUT_MS`（`45000ms`）与 `resolveBatchTimeoutMs`：未显式传入 `timeoutMs` 时优先采用 `FREESOUND_BATCH_TIMEOUT_MS`（设为 `0` 可关闭默认上限），否则默认启用 45s 软超时，在常见 60s MCP 客户端超时前中止在途传输、清理 `.part` 文件、为已完成项写入 `CREDITS.md` 并返回 `timedOut: true` 与部分结果，便于使用 `conflictStrategy="skip"` 安全续传。
+  - 同步更新 `freesound_batch_download` 工具/参数说明、中英文 README 与 `lhm.plugin.json`，补充默认超时与环境变量覆盖/禁用单元测试。
+- **修复 Glama Docker 构建缺少编译产物 `build/index.js`** ([`00a364e`](https://github.com/MuShan-bit/freesound-mcp/commit/00a364e)):
+  - 在 `package.json` 中补充 `"prepare": "npm run build"`，使 Glama 容器执行 `pnpm install` 后自动编译生成 `build/index.js`。
+- **修复发布流水线 npm 异步发布校验超时与串行轮询耗时问题** ([`95b224f`](https://github.com/MuShan-bit/freesound-mcp/commit/95b224f)):
+  - 将 `publish-mcp.yml` 中 `Verify npm publication` 等待上限由 `120s` 提升至 `360s`（Official MCP Registry 提升至 `180s`），适配 npm HTTP 202 异步处理延迟。
+  - 为 `scripts/check-release.mjs` 增加 `Cache-Control: no-cache` / `Pragma: no-cache` 与 npm packument `dist-tags.latest` 回退核验，并将多目录轮询改为 `Promise.all` 并发执行、修正 Glama 路径大小写为 `MuShan-bit/freesound-mcp`。
+
+### Added
+
+- 新增 Glama 目录认领配置 `glama.json` ([`459ac7c`](https://github.com/MuShan-bit/freesound-mcp/commit/459ac7c))。
+- 新增 `AGENTS.md` 发布后第三方社区同步规范 ([`ba69e6b`](https://github.com/MuShan-bit/freesound-mcp/commit/ba69e6b), [`ec1c2f5`](https://github.com/MuShan-bit/freesound-mcp/commit/ec1c2f5), [`7f646cf`](https://github.com/MuShan-bit/freesound-mcp/commit/7f646cf))。
+
+### Changed
+
+- 同步更新 `package.json`、`package-lock.json`、`server.json` 与 `lhm.plugin.json` 版本号至 `1.3.2`。
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed
@@ -197,6 +219,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Initial published version with `freesound_search` and `freesound_download`.
 
+[1.3.2]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.1...v1.2.2
