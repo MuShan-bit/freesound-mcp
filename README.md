@@ -117,7 +117,7 @@ other MCP-compatible host.
 | `groupByPack` | boolean | `false` | Return at most one sound per pack |
 | `channels` | integer | — | Exact channel count (1-8, e.g. `1` for mono, `2` for stereo) |
 | `minSamplerate` | integer | — | Minimum sample rate in Hz (e.g. `44100`, `48000`) |
-| `minRating` | number | — | Minimum average rating (0-5) |
+| `minRating` | number | — | Minimum average rating (0-5; automatically converted to Freesound's 0-10 Solr scale; `sort="rating_asc"` also excludes unrated/under-threshold sounds by default) |
 | `minDownloads` | integer | — | Minimum download count |
 | `minTempo` | number | — | Minimum estimated tempo in BPM (`bpm`) |
 | `maxTempo` | number | — | Maximum estimated tempo in BPM (`bpm`) |

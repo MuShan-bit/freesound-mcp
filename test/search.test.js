@@ -6,6 +6,7 @@ import {
   buildSearchParams,
   quoteFilterValue,
   searchSounds,
+  toSolrRating,
 } from "../build/freesound/search.js";
 import { jsonResponse } from "./support/helpers.js";
 
@@ -77,10 +78,52 @@ test("buildFilter supports technical, acoustic, and raw filters", () => {
       isGeotagged: true,
       rawFilter: "bitdepth:24",
     }),
-    '-tag:speech -tag:"human voice" channels:2 samplerate:[48000 TO *] avg_rating:[4 TO *] num_downloads:[50 TO *] bpm:[110 TO 130] tonality:"C major" loopable:true single_event:false is_geotagged:true bitdepth:24'
+    '-tag:speech -tag:"human voice" channels:2 samplerate:[48000 TO *] avg_rating:[8 TO *] num_downloads:[50 TO *] bpm:[110 TO 130] tonality:"C major" loopable:true single_event:false is_geotagged:true bitdepth:24'
   );
   assert.equal(buildFilter({ query: "synth", minTempo: 90 }), "bpm:[90 TO *]");
   assert.equal(buildFilter({ query: "synth", maxTempo: 140 }), "bpm:[* TO 140]");
+});
+
+test("scales minRating from 0-5 to Freesound's 0-10 Solr index and stabilizes rating_asc", () => {
+  assert.equal(toSolrRating(0), 0);
+  assert.equal(toSolrRating(0.5), 1);
+  assert.equal(toSolrRating(4.15), 8.3);
+  assert.equal(toSolrRating(4.5), 9);
+  assert.equal(toSolrRating(5), 10);
+
+  assert.equal(
+    buildFilter({ query: "ambience", minRating: 4.5, sort: "rating_asc" }),
+    "avg_rating:[9 TO *]"
+  );
+  assert.equal(
+    buildFilter({ query: "ambience", minRating: 0, sort: "rating_asc" }),
+    "avg_rating:[0 TO *]"
+  );
+  assert.equal(
+    buildFilter({ query: "ambience", minRating: 5, sort: "rating_desc" }),
+    "avg_rating:[10 TO *]"
+  );
+
+  // Without minRating, rating_asc excludes 0-indexed unrated/under-threshold sounds
+  assert.equal(
+    buildFilter({ query: "ambience", sort: "rating_asc" }),
+    "avg_rating:[0.01 TO *]"
+  );
+  // Explicit rawFilter avg_rating is respected without injecting a second avg_rating clause
+  assert.equal(
+    buildFilter({
+      query: "ambience",
+      sort: "rating_asc",
+      rawFilter: "avg_rating:[2 TO 8]",
+    }),
+    "avg_rating:[2 TO 8]"
+  );
+  // rating_desc does not inject a synthetic min rating filter
+  assert.equal(buildFilter({ query: "ambience", sort: "rating_desc" }), undefined);
+
+  const params = buildSearchParams({ query: "ambience", sort: "rating_asc" });
+  assert.equal(params.get("sort"), "rating_asc");
+  assert.equal(params.get("filter"), "avg_rating:[0.01 TO *]");
 });
 
 test("quotes only filter values that need it", () => {

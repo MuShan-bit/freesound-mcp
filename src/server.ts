@@ -345,7 +345,9 @@ export function createServer(): McpServer {
           .min(0)
           .max(5)
           .optional()
-          .describe("Minimum average rating from 0 to 5"),
+          .describe(
+            "Minimum average rating from 0 to 5 (automatically scaled to Freesound's 0-10 Solr index)"
+          ),
         minDownloads: z
           .number()
           .int()

@@ -102,7 +102,7 @@ Freesound-MCP 采用标准 stdio 通信、无需外部数据库、以单个 Node
 | `groupByPack` | boolean | `false` | 每个音效包最多返回一条结果 |
 | `channels` | integer | — | 精确声道数（1-8，例如 `1` 为单声道，`2` 为立体声） |
 | `minSamplerate` | integer | — | 最低采样率（Hz，例如 `44100`、`48000`） |
-| `minRating` | number | — | 最低平均评分（0-5） |
+| `minRating` | number | — | 最低平均评分（0-5；自动换算为 Freesound Solr 的 0-10 分制，`sort="rating_asc"` 默认排除未达评分门槛的 0 分索引项） |
 | `minDownloads` | integer | — | 最低下载次数 |
 | `minTempo` | number | — | 最低预估速度 BPM（`bpm`） |
 | `maxTempo` | number | — | 最高预估速度 BPM（`bpm`） |

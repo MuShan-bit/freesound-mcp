@@ -151,6 +151,18 @@ export function normalizeSearchInput(input: SearchSoundsInput): NormalizedSearch
   };
 }
 
+const SOLR_MIN_RATED_AVG_RATING = 0.01;
+const RAW_AVG_RATING_FILTER = /\bavg_rating\s*:/i;
+
+/**
+ * Freesound stores `avg_rating` in Solr on a 0–10 scale while returning
+ * `avg_rating / 2` (0–5) in JSON responses. Convert caller 0–5 ratings to
+ * Solr's 0–10 scale cleanly without floating-point noise.
+ */
+export function toSolrRating(rating: number): number {
+  return Number((rating * 2).toFixed(4));
+}
+
 function buildFilterFromNormalized(input: NormalizedSearchInput): string | undefined {
   const filters: string[] = [];
 
@@ -195,8 +207,18 @@ function buildFilterFromNormalized(input: NormalizedSearchInput): string | undef
     filters.push(`samplerate:[${input.minSamplerate} TO *]`);
   }
 
+  const rawFilter = input.rawFilter?.trim();
+
   if (input.minRating !== undefined) {
-    filters.push(`avg_rating:[${input.minRating} TO *]`);
+    filters.push(`avg_rating:[${toSolrRating(input.minRating)} TO *]`);
+  } else if (
+    input.sort === "rating_asc" &&
+    !(rawFilter && RAW_AVG_RATING_FILTER.test(rawFilter))
+  ) {
+    // Freesound indexes sounds with fewer than MIN_NUMBER_RATINGS as
+    // `avg_rating: 0` in Solr while returning their raw DB `avg_rating / 2`.
+    // Exclude 0-indexed sounds so `rating_asc` stays monotonically ascending.
+    filters.push(`avg_rating:[${SOLR_MIN_RATED_AVG_RATING} TO *]`);
   }
 
   if (input.minDownloads !== undefined) {
@@ -226,7 +248,6 @@ function buildFilterFromNormalized(input: NormalizedSearchInput): string | undef
     filters.push(`is_geotagged:${input.isGeotagged ? "true" : "false"}`);
   }
 
-  const rawFilter = input.rawFilter?.trim();
   if (rawFilter) {
     filters.push(rawFilter);
   }
