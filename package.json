@@ -19,6 +19,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('build',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc && node scripts/postbuild.mjs",
+    "prepare": "npm run build",
     "typecheck": "tsc --noEmit",
     "start": "node build/index.js",
     "test": "npm run build && node scripts/run-tests.mjs",
