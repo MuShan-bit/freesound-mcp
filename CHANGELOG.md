@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-02
+
+### Fixed
+
+- **音频分析与声学搜索过滤迁移至现行扁平描述符字段** ([#1](https://github.com/MuShan-bit/freesound-mcp/issues/1), [`5e659c7`](https://github.com/MuShan-bit/freesound-mcp/commit/5e659c7)):
+  - 将 `freesound_get_analysis` 请求字段从已废弃的 `ac_analysis` 迁移至 Freesound 现行扁平描述符（`bpm`、`tonality`、`pitch`、`loopable`、`single_event`、`reverbness` 等），只要存在任一有效非空描述符即标记 `available: true`，正确处理 `bpm: null` 场景。
+  - 同步将 `freesound_search` 声学过滤字段更新为 `bpm`、`tonality`、`loopable`、`single_event`。
+- **批量下载超时保护、取消信号、进度通知与 `.part` 清理** ([#3](https://github.com/MuShan-bit/freesound-mcp/issues/3), [`a565b86`](https://github.com/MuShan-bit/freesound-mcp/commit/a565b86)):
+  - `downloadSound` 透传 `AbortSignal` 与单文件超时（`FREESOUND_DOWNLOAD_TIMEOUT_MS`）至元数据查询、音频拉取与流式写入链路，中止或超时后立即销毁写入流并清理残留 `.part` 临时文件。
+  - `freesound_batch_download` 新增批次总超时参数 `timeoutMs`（及环境变量 `FREESOUND_BATCH_TIMEOUT_MS`）与取消信号处理，到期或取消后停止拉起剩余任务、清理在途 `.part` 文件、为已完成项写入 `CREDITS.md`，并返回 `cancelled` / `timedOut` 与部分结果，便于通过 `conflictStrategy="skip"` 安全重试。
+  - 当客户端携带 `progressToken` 时，通过 MCP `notifications/progress` 逐项上报下载进度。
+- **版权清单合并按 `soundId` 去重并保留本地文件信息** ([#4](https://github.com/MuShan-bit/freesound-mcp/issues/4), [`aa38a4b`](https://github.com/MuShan-bit/freesound-mcp/commit/aa38a4b)):
+  - 优化 `mergeEntries`：同时传入 `downloadDir` 与 `soundIds` 时，对相同 `soundId` 的裸条目与已有文件条目原地合并元数据并保留 `fileName` / `quality` / `format`，不再产生重复项；同时兼容历史重复清单自愈与多文件重命名场景。
+  - 修复 `freesound_generate_credits` 在 `writeFiles=false` 且同时传入 `downloadDir` 与 `soundIds` 时未合并已有 `freesound-manifest.json` 的问题。
+- **修正 `minRating` 分制换算并稳定 `rating_asc` 排序** ([#5](https://github.com/MuShan-bit/freesound-mcp/issues/5), [`60db0a6`](https://github.com/MuShan-bit/freesound-mcp/commit/60db0a6)):
+  - 将 `freesound_search` 的 `minRating`（0–5 分制）乘以 2 映射为 Freesound Solr 索引的 0–10 分制。
+  - 当 `sort="rating_asc"` 且未显式指定 `minRating` 或 `rawFilter` 中的 `avg_rating` 条件时，自动附加 `avg_rating:[0.01 TO *]` 排除未达评分数门槛的 0 分项，保证升序结果单调递增。
+- **`freesound_similar` 对不存在的参考声音返回 `404`** ([#6](https://github.com/MuShan-bit/freesound-mcp/issues/6), [`a4582f6`](https://github.com/MuShan-bit/freesound-mcp/commit/a4582f6)):
+  - 当 `/sounds/<id>/similar/` 返回 `count=0` 且结果为空时核验参考声音是否存在；参考 ID 不存在时返回 `404 NOT_FOUND` 错误，存在但无相似项或尾页越界时仍正常返回空列表。
+- **完善多目录发布后同步校验与流水线重试机制** ([#7](https://github.com/MuShan-bit/freesound-mcp/issues/7), [`56ef784`](https://github.com/MuShan-bit/freesound-mcp/commit/56ef784)):
+  - 新增 `scripts/check-release.mjs` 与 `npm run check:release`，校验 npm、Official MCP Registry（验证版本与 `isLatest: true`）、LobeHub MCP 与 Glama 工具集同步状态。
+  - 增强 `.github/workflows/publish-mcp.yml`：为 `npm ci` 与 `mcp-publisher publish` 增加失败重试与发布后验证，新增 `sync-registries` 汇总校验任务及可选 `LOBEHUB_REFRESH_URL` / `GLAMA_REFRESH_URL` 刷新 hook 支持。
+  - 新增 `.github/workflows/verify-release.yml`，支持手动触发与每周定时严格巡检外部目录同步滞后。
+
+### Changed
+
+- **升级 MCP SDK 至 v2.4.0 并迁移至 2026-07-28 无状态协议** ([#2](https://github.com/MuShan-bit/freesound-mcp/issues/2), [`59364be`](https://github.com/MuShan-bit/freesound-mcp/commit/59364be)):
+  - 将依赖从 `@modelcontextprotocol/sdk` 迁移至 `@modelcontextprotocol/server@^2.4.0`（开发依赖 `@modelcontextprotocol/client@^2.4.0`）。
+  - stdio 入口迁移为 `serveStdio(() => createServer())`，双代兼容 2026-07-28 无状态协议与 2025 客户端。
+  - 统一全部工具与提示词 Schema 为 Standard Schema (`z.object(...)`)，配置 `cacheHints` / `cacheHint`、Prompt `completable()` 补全、`maxToolInputElements` 输入规模防护，并在全链路透传 `ctx.mcpReq.signal` 取消信号。
+- 同步更新 `package.json`、`package-lock.json`、`server.json` 与 `lhm.plugin.json`（含最新工具 Schema）至 `1.3.1`。
+
+### Added
+
+- 新增简体中文文档 `README.zh-CN.md` 并为中英文 README 添加语言切换入口 ([`71f422a`](https://github.com/MuShan-bit/freesound-mcp/commit/71f422a))。
+- 补充 `client`、`packs`、`users`、`sound-details`、`resources`、`prompts`、`download`、`search` 等模块的正常、边界、异常与关键状态测试用例 ([`6dd612e`](https://github.com/MuShan-bit/freesound-mcp/commit/6dd612e))，并忽略本地临时/开发测试目录 ([`95b9626`](https://github.com/MuShan-bit/freesound-mcp/commit/95b9626))。
+
 ## [1.3.0] - 2026-12-01
 
 ### Added
@@ -160,6 +197,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Initial published version with `freesound_search` and `freesound_download`.
 
+[1.3.1]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/MuShan-bit/freesound-mcp/compare/v1.2.0...v1.2.1
