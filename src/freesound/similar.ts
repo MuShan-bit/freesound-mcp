@@ -1,6 +1,7 @@
 import { defaultClient, type FreesoundClient } from "./client.js";
 import { FreesoundError } from "./errors.js";
 import { normalizePagination, SEARCH_FIELDS, toSearchResult } from "./search.js";
+import { getRawSound } from "./sounds.js";
 import {
   SIMILARITY_SPACES,
   type SearchData,
@@ -47,5 +48,14 @@ export async function getSimilarSounds(
     `/sounds/${input.soundId}/similar/`,
     { params: buildSimilarParams(input) }
   );
-  return toSearchResult(data, page, pageSize);
+  const result = toSearchResult(data, page, pageSize);
+  if (result.count === 0 && result.results.length === 0) {
+    const reference = await getRawSound(input.soundId, client, "id");
+    if (!reference || typeof reference.id !== "number") {
+      throw new FreesoundError("Freesound returned an unexpected sound response.", {
+        code: "INVALID_RESPONSE",
+      });
+    }
+  }
+  return result;
 }

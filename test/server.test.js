@@ -212,6 +212,34 @@ test("freesound_similar returns related sounds with scores", async () => {
   }
 });
 
+test("freesound_similar returns 404 isError when reference sound does not exist", async () => {
+  const restoreKey = withApiKey();
+  const { server, client } = await connect();
+  try {
+    await withGlobalFetch(
+      async (url) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === "/apiv2/sounds/999999999/similar/") {
+          return jsonResponse({ count: 0, results: [] });
+        }
+        return jsonResponse({ detail: "Not found." }, { status: 404 });
+      },
+      async () => {
+        const result = await client.callTool({
+          name: "freesound_similar",
+          arguments: { soundId: 999999999 },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /404/);
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    restoreKey();
+  }
+});
+
 test("freesound_get_sound returns detailed metadata", async () => {
   const restoreKey = withApiKey();
   const { server, client } = await connect();
